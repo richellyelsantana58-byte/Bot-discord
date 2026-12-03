@@ -1,0 +1,11 @@
+CORREÇÃO DO ERRO Cannot find module '@discordjs/voice'
+
+1. Extraia o ZIP.
+2. No painel da hospedagem, configure a pasta djcs_work como Root Directory (diretório raiz), pois é nela que está este package.json.
+3. Faça um novo deploy/rebuild para que a hospedagem execute a instalação das dependências.
+4. O package.json inclui @discordjs/voice ^0.18.0 e o prestart verifica se o módulo foi instalado.
+
+Se estiver usando terminal na pasta djcs_work, execute: npm install
+Depois: npm start
+
+Atenção: o log enviado mostrava o pacote joryel-bot@1.0.0, enquanto o ZIP anterior estava identificado como dj-cs-bot@3.0.0. Isso indica que a hospedagem provavelmente estava usando outro package.json ou outra pasta raiz. Este ZIP alinha o nome do pacote e documenta a pasta correta.

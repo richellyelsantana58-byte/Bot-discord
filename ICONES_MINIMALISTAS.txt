@@ -1,0 +1,14 @@
+DJ-CS — PACOTE DE ÍCONES MINIMALISTAS
+
+Os PNGs em assets/icons/ são 128x128, brancos e transparentes. Há versões SVG editáveis.
+
+INSTALAÇÃO NO DISCORD
+1) Configurações do servidor > Emojis > Adicionar emoji.
+2) Envie os arquivos PNG. Use nomes como djcs_home, djcs_users, djcs_gamepad, djcs_trophy, djcs_shop, djcs_wallet, djcs_ticket, djcs_shield, djcs_settings, djcs_headset, djcs_chart, djcs_sparkles e djcs_calendar.
+3) Copie a marcação gerada pelo Discord, por exemplo <:djcs_users:123456789012345678>.
+4) No bot: /painel > Textos, visual e valores. Edite o texto do botão e coloque a marcação antes do texto, por exemplo: <:djcs_users:123456789012345678> Perfil.
+5) Publique novamente o painel central.
+
+O bot precisa ter permissão para usar emojis externos se o emoji vier de outro servidor. Os arquivos brancos ficam melhores em fundos escuros.
+
+Referência de estilo open source pesquisada: https://github.com/lucide-icons/lucide (Lucide, licença ISC; alguns desenhos derivados de Feather têm aviso MIT). Os arquivos do pacote DJ-CS foram desenhados para este projeto e não são cópias do repositório.

@@ -1,0 +1,20 @@
+{
+  "name": "joryel-bot",
+  "version": "1.0.1",
+  "private": true,
+  "description": "DJ-CS multi-bot licensing manager and isolated client bot instances",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js && node --check founder_features.js && node -e \"require('@discordjs/voice')\"",
+    "prestart": "node -e \"require('@discordjs/voice'); console.log('Dependência @discordjs/voice carregada')\""
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "discord.js": "^14.19.3",
+    "@discordjs/voice": "^0.18.0"
+  }
+}

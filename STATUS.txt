@@ -1,0 +1,8 @@
+DJ-CS — atualização incremental
+
+Mantido: base multi-bot/licenças, PIX, arenas, painéis, fila de influenciador e confirmação dupla.
+Adicionado: minijogos básicos (Campo Minado, Adivinhe o Número, Pedra-Papel-Tesoura e Quiz), conexão silenciosa a canal de voz, formulário de parceria com revisão administrativa, consentimento de DM e campanhas limitadas a membros opt-in.
+Limitação conhecida: comprovantes de parceria exigem revisão humana; análise automática de imagens por IA não está implementada nesta versão.
+Instalação: npm install && npm start
+Validação executada: node --check index.js; node --check founder_features.js.
+Não foi possível validar a operação em um servidor Discord real nesta execução.
