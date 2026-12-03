@@ -1220,38 +1220,38 @@ const gravar = (chave, valor) => db.prepare('INSERT INTO ajustes (chave, valor) 
 const apagarAjuste = chave => db.prepare('DELETE FROM ajustes WHERE chave = ?').run(chave);
 
 function telaInicio(aviso, mostrarExtras = false) {
-    // Atalhos mais usados: mantém a tela inicial curta no celular.
+    // Painel compacto para celular: oito atalhos principais e ferramentas secundárias no botão +.
     const atalhos = [
-        ['filas', 'Arena', '⚔️'],
-        ['loja', 'Lojinha', '🛒'],
-        ['mediadores', 'Mediadores / Rodízio', '🛡️'],
-        ['ranks', 'Ranking', '🏆'],
-        ['protecao', 'Segurança', '🛡️'],
-        ['moderacao', 'Moderação', '🔨'],
-        ['sistemas', 'Sistemas', '⚙️'],
-        ['dados', 'Backup', '💾']
+        ['filas', 'Arena', '⚔︎'],
+        ['loja', 'Lojinha', '✧'],
+        ['mediadores', 'Mediadores', '♛'],
+        ['pixadm', 'PIX dos ADMs', '◇'],
+        ['ranks', 'Cargos / Ranking', '✦'],
+        ['canais', 'Canais e cargos', '⌘'],
+        ['permissoes', 'Permissões', '🔐'],
+        ['publicar', 'Publicar painéis', '📢']
     ];
     const botoes = atalhos.map(([secao, nome, emoji]) =>
         botao(`p:ir:${secao}`, nome, ButtonStyle.Secondary, emoji));
     const componentes = [
         linha(...botoes.slice(0, 4)),
         linha(...botoes.slice(4, 8)),
-        linha(botao(mostrarExtras ? 'p:menos' : 'p:mais', mostrarExtras ? '− Ocultar opções extras' : '＋ Mostrar outras opções', ButtonStyle.Primary, mostrarExtras ? '➖' : '➕'))
+        linha(botao(mostrarExtras ? 'p:menos' : 'p:mais', mostrarExtras ? 'Ocultar opções' : '＋ Outras opções', ButtonStyle.Primary, mostrarExtras ? '−' : '＋'))
     ];
     if (mostrarExtras) {
         const principais = new Set(atalhos.map(x => x[0]));
         const extras = SECOES.filter(([value]) => !principais.has(value));
-        componentes.push(menu('p:ir', '📂 Outras ferramentas do bot', extras.map(([value, label, description]) => ({ value, label, description }))));
+        componentes.push(menu('p:ir', '✧・Outras ferramentas do DJ-CS', extras.map(([value, label, description]) => ({ value, label, description }))));
     }
-    const descricao = `**Central de gerenciamento DJ-CS**\nUse os botões para abrir uma área. As ferramentas menos usadas ficam em **＋ Mostrar outras opções**.`;
-    const t = tela('⚙️ Painel de Controle', descricao, componentes, aviso);
+    const descricao = `**・𝐅𝐎𝐔𝐍𝐃𝐄𝐑 | CENTRAL DJ-CS**\nGerencie arenas, loja, equipe, PIX e configurações do servidor.\n-# ⚔︎・Escolha uma área abaixo. Use **＋ Outras opções** para acessar todas as ferramentas.`;
+    const t = tela('⚔︎・Painel ADM', descricao, componentes, aviso);
     t.embeds[0].addFields(
-        campo('👥 Jogadores', contar('usuarios')),
-        campo('⚔️ Filas', contar('filas')),
-        campo('🎮 Arenas', contar("partidas WHERE estado IN ('aguardando', 'andamento')")),
-        campo('🛡️ Mediadores online', contar('mediadores WHERE ativo = 1'))
+        campo('✧・Jogadores', contar('usuarios')),
+        campo('⚔︎・Filas', contar('filas')),
+        campo('✧・Arenas ativas', contar("partidas WHERE estado IN ('aguardando', 'andamento')")),
+        campo('♛・Mediadores online', contar('mediadores WHERE ativo = 1'))
     );
-    // Usa a imagem de banner definida em /painel > Textos, visual e valores.
+    // Banner configurável em /painel > Textos, visual e valores.
     comBanner(t.embeds[0], 'imagem_banner');
     return t;
 }
