@@ -2432,13 +2432,15 @@ async function ativarKey(i) {
         .run(i.guild.id, donoId, agora, 8640000000000000);
       db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
         .run(i.guild.id, 'LICENCA_PERMANENTE_ATIVADA', i.user.id, agora, 'Ativação pela KEY permanente');
-      await sincronizarComandosGuilda(i.guild.id).catch(e => console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e));
-      return privado(i, `✅ **DJ-CS ativado permanentemente!**\\n\\nServidor: **${i.guild.name}**\\nValidade: **Permanente**\\n\\nTodos os comandos foram liberados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
+      // Finaliza a interação antes da sincronização REST, que pode demorar.
+      await i.editReply({ content: `✅ **DJ-CS ativado permanentemente!**\\n\\nServidor: **${i.guild.name}**\\nValidade: **Permanente**\\n\\nA liberação dos comandos está sendo atualizada.` });
+      sincronizarComandosGuilda(i.guild.id).catch(e => console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e));
+      return;
     }
 
     const registro = db.prepare('SELECT * FROM chaves_licenca WHERE hash=? AND usada_em IS NULL AND revogada=0').get(hashKey(key));
-    if (!registro) return privado(i, '❌ KEY inválida, já utilizada ou revogada.');
-    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return privado(i, '⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
+    if (!registro) return i.editReply({ content: '❌ KEY inválida, já utilizada ou revogada.' });
+    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return i.editReply({ content: '⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.' });
     const agora = Date.now();
     const expira = agora + registro.dias * 86400000;
     const tx = db.transaction(() => {
