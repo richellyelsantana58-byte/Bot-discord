@@ -2966,7 +2966,8 @@ async function sincronizarComandosGuilda(guildId) {
     if (!guild) throw new Error(`Servidor ${guildId} não está acessível pelo bot.`);
     const licenciada = licencaValida(guild.id, guild.ownerId);
     let lista;
-    if (ENV.centralMode) {
+    if (ENV.centralMode && !licenciada) {
+        // No modo central, servidores sem licença recebem somente comandos de licença.
         const permitidos = new Set(['ativar_key','minha_key','renovar_key']);
         if (ENV.guildId && guild.id === ENV.guildId) permitidos.add('key_gerar');
         lista = TODOS_COMANDOS.filter(c => permitidos.has(c.name));
