@@ -72,8 +72,7 @@ CREATE TABLE IF NOT EXISTS mediadores (id TEXT PRIMARY KEY, ativo INTEGER DEFAUL
 CREATE TABLE IF NOT EXISTS filas (id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT, modo TEXT, plataforma TEXT, valor INTEGER, regras TEXT, canal TEXT, mensagem TEXT);
 CREATE TABLE IF NOT EXISTS partidas (canal TEXT PRIMARY KEY, p1 TEXT, p2 TEXT, mediador TEXT, modo TEXT, plataforma TEXT, regra TEXT,
     valor INTEGER, taxa INTEGER DEFAULT 0, c1 INTEGER DEFAULT 0, c2 INTEGER DEFAULT 0, estado TEXT, vencedor TEXT);
-CREATE TABLE IF NOT EXISTS loja (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT, descricao TEXT, preco INTEGER, cargo_id TEXT, estoque INTEGER DEFAULT -1, emoji TEXT, tipo TEXT DEFAULT 'cargo', entrega TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS pedidos_loja (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, canal_id TEXT UNIQUE NOT NULL, usuario_id TEXT NOT NULL, item_id INTEGER, item_nome TEXT NOT NULL, preco INTEGER NOT NULL, tipo TEXT NOT NULL, estado TEXT DEFAULT 'aberto', criado_em INTEGER NOT NULL, fechado_em INTEGER);
+CREATE TABLE IF NOT EXISTS loja (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT, descricao TEXT, preco INTEGER, cargo_id TEXT, estoque INTEGER DEFAULT -1, emoji TEXT);
 CREATE TABLE IF NOT EXISTS premios (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT, peso INTEGER, moedas INTEGER DEFAULT 0, cargo_id TEXT, emoji TEXT);
 CREATE TABLE IF NOT EXISTS transferencias (id INTEGER PRIMARY KEY AUTOINCREMENT, de TEXT, para TEXT, valor INTEGER, data INTEGER);
 CREATE TABLE IF NOT EXISTS ranks (vitorias INTEGER PRIMARY KEY, nome TEXT, cargo_id TEXT, emoji TEXT);
@@ -114,10 +113,6 @@ for (const [nome, def] of [['moedas', 'INTEGER'], ['diario', 'INTEGER DEFAULT 0'
 const colunasPix = db.prepare('PRAGMA table_info(pix_adm)').all().map(c => c.name);
 for (const [nome, def] of [['tipo', "TEXT DEFAULT 'cpf'"], ['chave', "TEXT DEFAULT ''"]]) {
     if (!colunasPix.includes(nome)) db.exec(`ALTER TABLE pix_adm ADD COLUMN ${nome} ${def}`);
-}
-const colunasLoja = db.prepare('PRAGMA table_info(loja)').all().map(c => c.name);
-for (const [nome, def] of [['tipo', "TEXT DEFAULT 'cargo'"], ['entrega', "TEXT DEFAULT ''"]]) {
-    if (!colunasLoja.includes(nome)) db.exec(`ALTER TABLE loja ADD COLUMN ${nome} ${def}`);
 }
 
 // =====================================================================
@@ -178,7 +173,7 @@ const GRUPOS = {
         ['canal_fim', 'Nome do canal: finalizada', 'curto', '✅-finalizada']] },
     textos_loja: { nome: '🛒 Textos de loja e resgate', campos: [
         ['loja_titulo', 'Título da loja', 'texto', '🛒 Lojinha'],
-        ['loja_descricao', 'Descrição da loja', 'longo', 'Escolha produtos, serviços e recompensas. Compre com suas moedas e acompanhe tudo em um canal privado.'],
+        ['loja_descricao', 'Descrição da loja', 'longo', 'Troque suas moedas por cargos exclusivos.'],
         ['roleta_titulo', 'Título da roleta', 'texto', '🎰 Roleta'],
         ['resgate_titulo', 'Título do resgate', 'texto', '🎁 Central de Mérito'],
         ['resgate_descricao', 'Descrição do resgate', 'longo', 'Resgate cargos pela sua sequência de vitórias.']] },
@@ -461,9 +456,8 @@ const comandos = [
       .addUserOption(o => o.setName('dono').setDescription('Dono do servidor autorizado').setRequired(true))
       .addStringOption(o => o.setName('servidor_id').setDescription('ID exato do servidor autorizado').setRequired(true).setMinLength(17).setMaxLength(20))
       .addIntegerOption(o => o.setName('dias').setDescription('Validade da licença em dias').setRequired(true).setMinValue(1).setMaxValue(3650)),
-    ENV.centralMode
-      ? cmd('ativar_key', '🔐 Conectar seu bot particular e ativar a licença')
-      : cmd('ativar_key', '🔐 Ativar a licença deste servidor').addStringOption(o => o.setName('key').setDescription('Informe sua KEY de ativação').setRequired(true).setMinLength(1).setMaxLength(100)),
+    cmd('ativar_key', '🔐 Ativar a licença deste servidor')
+      .addStringOption(o => o.setName('key').setDescription('Informe sua KEY de ativação').setRequired(true).setMinLength(1).setMaxLength(100)),
     cmd('minha_key', '⏳ Consultar a validade da licença deste servidor'),
     cmd('renovar_key', '♻️ [CENTRAL] Renovar a licença do seu bot').addStringOption(o => o.setName('key').setDescription('KEY de renovação').setRequired(true).setMinLength(1).setMaxLength(100)),
     cmd('ia', '🤖 Conversar com a inteligência artificial do DJ-CS')
@@ -541,15 +535,13 @@ async function darCargo(i, cargoId) {
 }
 const ERRO_CARGO = '❌ Não consegui entregar o cargo. O cargo do bot precisa estar **acima** dele e o bot precisa de **Gerenciar Cargos**.';
 
-function tipoProduto(tipo) {
-    return ({ cargo: '🏷️ Cargo', digital: '📦 Digital', servico: '🛠️ Serviço', manual: '✧ Entrega manual' })[tipo] || '📦 Produto';
-}
 function abrirLoja(i) {
     if (!ativo('loja_ativa')) return privado(i, cfg('msg_manutencao'));
     const itens = db.prepare('SELECT * FROM loja WHERE estoque != 0 ORDER BY preco LIMIT 25').all();
-    const lista = itens.map(x => `${x.emoji || '▫️'} **${x.nome}** — ${moeda(x.preco)}\n> ${tipoProduto(x.tipo)}${x.tipo === 'cargo' && x.cargo_id ? ` • <@&${x.cargo_id}>` : ''}${x.estoque > 0 ? ` • restam ${x.estoque}` : x.estoque < 0 ? ' • estoque ilimitado' : ''}\n> ${String(x.descricao || 'Sem descrição.').slice(0, 180)}`).join('\n\n');
+    const lista = itens.map(x => `${x.emoji || '▫️'} **${x.nome}** — ${moeda(x.preco)}\n> <@&${x.cargo_id}>${x.estoque > 0 ? ` • restam ${x.estoque}` : ''}`).join('\n\n');
     const e = comBanner(painel(cfg('loja_titulo'), `${cfg('loja_descricao')}\n\n${lista || '*A loja está vazia.*'}\n\n💰 Seu saldo: **${moeda(usuario(i.user.id).moedas)}**`), 'imagem_loja');
-    const menu = itens.length ? [linha(new StringSelectMenuBuilder().setCustomId('loja').setPlaceholder('✧・Selecione um produto').addOptions(itens.map(x => ({ label: x.nome.slice(0, 100), value: String(x.id), description: `${tipoProduto(x.tipo)} • ${moeda(x.preco)}`.slice(0, 100),  }))))] : [];
+    const menu = itens.length ? [linha(new StringSelectMenuBuilder().setCustomId('loja').setPlaceholder('Escolha um item')
+        .addOptions(itens.map(x => ({ label: x.nome, value: String(x.id), description: (x.descricao || `${x.preco} ${cfg('moeda_nome')}`).slice(0, 100) }))))] : [];
     return privado(i, undefined, { embeds: [e], components: menu });
 }
 
@@ -557,91 +549,26 @@ async function comprar(i) {
     if (!ativo('loja_ativa')) return privado(i, cfg('msg_manutencao'));
     await i.deferReply({ flags: MessageFlags.Ephemeral });
     const item = db.prepare('SELECT * FROM loja WHERE id = ?').get(i.values[0]);
-    if (!item) return i.editReply('❌ Produto indisponível. Atualize a loja e tente novamente.');
-    if (item.tipo === 'cargo' && !item.cargo_id) return i.editReply('⚠️ Este produto está sem cargo configurado. Avise um administrador.');
-    const eu = await i.guild.members.fetchMe();
-    if (!eu.permissions.has(PermissionFlagsBits.ManageChannels)) return i.editReply('❌ Para abrir o pedido privado, o bot precisa da permissão **Gerenciar Canais**.');
-    const categoriaId = cfg('ticket_categoria_id') || undefined;
-    if (categoriaId) {
-        const categoria = await i.guild.channels.fetch(categoriaId).catch(() => null);
-        if (!categoria || categoria.type !== ChannelType.GuildCategory) return i.editReply('❌ A categoria configurada para pedidos não existe. Ajuste a categoria de tickets no /painel.');
-    }
-    const aberto = db.prepare("SELECT canal_id FROM pedidos_loja WHERE guild_id = ? AND usuario_id = ? AND estado = 'aberto'").get(i.guild.id, i.user.id);
-    if (aberto) {
-        const existe = await i.guild.channels.fetch(aberto.canal_id).catch(() => null);
-        if (existe) return i.editReply(`✧ Você já tem um pedido em atendimento: <#${existe.id}>`);
-        db.prepare("UPDATE pedidos_loja SET estado='fechado', fechado_em=? WHERE canal_id=?").run(Date.now(), aberto.canal_id);
-    }
+    if (!item) return i.editReply('❌ Item indisponível.');
     const membro = await i.guild.members.fetch({ user: i.user.id, force: true });
-    if (item.tipo === 'cargo' && membro.roles.cache.has(item.cargo_id)) return i.editReply('✅ Você já possui esse cargo.');
-    const staff = [...new Set([cfg('cargo_admin_id'), ...cargosCom('ticket')])].filter(id => id && id !== i.guild.id && i.guild.roles.cache.has(id)).slice(0, 20);
-    const permissao = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];
-    let canal;
-    try {
-        canal = await i.guild.channels.create({
-            name: `pedido-${i.user.username || i.user.id}`.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 85),
-            type: ChannelType.GuildText, parent: categoriaId,
-            permissionOverwrites: [
-                { id: i.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
-                { id: i.user.id, type: 1, allow: permissao },
-                ...staff.map(id => ({ id, allow: permissao })),
-                { id: bot.user.id, type: 1, allow: [...permissao, PermissionFlagsBits.ManageChannels] }
-            ]
-        });
-    } catch (e) {
-        console.error('Falha ao criar pedido privado da loja:', e);
-        return i.editReply(e.code === 50013 ? '❌ O Discord negou a criação do canal. Dê ao bot **Gerenciar Canais** e acesso à categoria.' : `❌ Não consegui abrir o pedido privado (erro ${e.code || 'desconhecido'}).`);
-    }
-    let falha;
-    try {
-        falha = db.transaction(() => {
-            const atual = db.prepare('SELECT * FROM loja WHERE id = ?').get(item.id);
-            if (!atual || atual.estoque === 0) return '❌ Produto esgotado.';
-            if (!debitar(i.user.id, atual.preco)) return '❌ Saldo insuficiente.';
-            if (atual.estoque > 0) db.prepare('UPDATE loja SET estoque = estoque - 1 WHERE id = ?').run(item.id);
-            db.prepare(`INSERT INTO pedidos_loja (guild_id, canal_id, usuario_id, item_id, item_nome, preco, tipo, estado, criado_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'aberto', ?)`)
-                .run(i.guild.id, canal.id, i.user.id, item.id, item.nome, item.preco, item.tipo || 'cargo', Date.now());
-            return null;
-        })();
-    } catch (e) { console.error('Falha ao registrar pedido da loja:', e); falha = '❌ Não consegui registrar o pedido.'; }
-    if (falha) { await canal.delete().catch(() => {}); return i.editReply(falha); }
+    if (membro.roles.cache.has(item.cargo_id)) return i.editReply('✅ Você já tem esse cargo.');
 
-    let entrega = item.entrega || '';
-    let cargoResultado = 'pendente';
-    if (item.tipo === 'cargo') {
-        cargoResultado = await darCargo(i, item.cargo_id).catch(() => 'erro');
-        if (cargoResultado !== 'ok') {
-            db.transaction(() => { creditar(i.user.id, item.preco); db.prepare('UPDATE loja SET estoque = estoque + 1 WHERE id = ? AND estoque >= 0').run(item.id); db.prepare("UPDATE pedidos_loja SET estado='cancelado', fechado_em=? WHERE canal_id=?").run(Date.now(), canal.id); })();
-            await canal.send({ content: `❌ Não consegui entregar o cargo. O valor de **${moeda(item.preco)}** foi devolvido. Confira se o cargo do bot está acima do cargo vendido e se ele tem **Gerenciar Cargos**.` });
-            return i.editReply(`⚠️ O pedido foi cancelado e o saldo devolvido. Canal: <#${canal.id}>`);
-        }
-    }
-    const resumoEntrega = item.tipo === 'digital' && entrega ? `\n\n**Entrega digital:**\n${entrega}` : item.tipo === 'cargo' ? `\n\n✅ Cargo entregue: <@&${item.cargo_id}>` : item.tipo === 'servico' ? '\n\n🛠️ A equipe vai combinar os detalhes deste serviço aqui.' : '\n\n✧ A equipe fará a entrega manual e atualizará o pedido aqui.';
-    await canal.send({
-        content: `<@${i.user.id}> ${staff.map(id => `<@&${id}>`).join(' ')}`.slice(0, 1900),
-        embeds: [painel('✧・PEDIDO DJ-CS', `**Produto:** ${item.emoji || '📦'} ${item.nome}\n**Tipo:** ${tipoProduto(item.tipo)}\n**Valor:** ${moeda(item.preco)}\n**Comprador:** <@${i.user.id}>\n**Status:** ${item.tipo === 'cargo' || (item.tipo === 'digital' && entrega) ? 'Entregue' : 'Aguardando atendimento'}${resumoEntrega}`)],
-        components: garantirCustomIdsUnicos([linha(botao(`shop:concluir:${canal.id}`, 'Marcar como concluído', ButtonStyle.Success, '✅'), botao(`shop:fechar:${canal.id}`, 'Fechar pedido', ButtonStyle.Danger, '🔒'))])
-    });
-    log(i.guild, `🛒 <@${i.user.id}> comprou **${item.nome}** por ${item.preco} moedas. Pedido: <#${canal.id}>.`);
-    return i.editReply(`✅ Compra registrada! Seu atendimento privado foi aberto: <#${canal.id}>`);
-}
+    const falha = db.transaction(() => {
+        const atual = db.prepare('SELECT * FROM loja WHERE id = ?').get(item.id);
+        if (!atual || atual.estoque === 0) return '❌ Item esgotado.';
+        if (!debitar(i.user.id, atual.preco)) return '❌ Saldo insuficiente.';
+        if (atual.estoque > 0) db.prepare('UPDATE loja SET estoque = estoque - 1 WHERE id = ?').run(item.id);
+    })();
+    if (falha) return i.editReply(falha);
 
-async function acaoPedidoLoja(i, acao, canalId) {
-    const pedido = db.prepare('SELECT * FROM pedidos_loja WHERE canal_id = ? AND guild_id = ?').get(canalId, i.guild.id);
-    if (!pedido || i.channelId !== canalId) return privado(i, '❌ Pedido não encontrado.');
-    if (acao === 'fechar') {
-        if (i.user.id !== pedido.usuario_id && !ehAdmin(i) && !pode(i, 'ticket')) return privado(i, '❌ Apenas o comprador ou a equipe pode fechar este pedido.');
-        await i.reply({ content: '🔒 Pedido encerrado. Este canal será removido em instantes.', flags: MessageFlags.Ephemeral });
-        db.prepare("UPDATE pedidos_loja SET estado='fechado', fechado_em=? WHERE canal_id=?").run(Date.now(), canalId);
-        return i.channel.delete('Pedido da loja encerrado').catch(() => {});
+    const r = await darCargo(i, item.cargo_id).catch(() => 'erro');
+    if (r !== 'ok') { // devolve moedas e estoque
+        creditar(i.user.id, item.preco);
+        db.prepare('UPDATE loja SET estoque = estoque + 1 WHERE id = ? AND estoque >= 0').run(item.id);
+        return i.editReply(r === 'ja_tem' ? '✅ Você já tem esse cargo. Moedas devolvidas.' : ERRO_CARGO);
     }
-    if (acao === 'concluir') {
-        if (!ehAdmin(i) && !pode(i, 'ticket')) return privado(i, '❌ Apenas a equipe pode concluir o pedido.');
-        db.prepare("UPDATE pedidos_loja SET estado='concluido', fechado_em=? WHERE canal_id=?").run(Date.now(), canalId);
-        await i.reply({ content: '✅ Pedido marcado como concluído pela equipe.' });
-        return log(i.guild, `✅ Pedido #${pedido.id} de <@${pedido.usuario_id}> foi concluído por <@${i.user.id}>.`);
-    }
+    log(i.guild, `🛒 <@${i.user.id}> comprou **${item.nome}** por ${item.preco}.`);
+    return i.editReply(preencher(cfg('compra_mensagem'), { item: item.nome }));
 }
 
 function painelRoleta(i) {
@@ -1241,11 +1168,10 @@ const SECOES = [
 
 // Itens editáveis (loja, roleta e ranks usam a mesma tela)
 const ENTIDADES = {
-    loja: { titulo: '🛒 Lojinha', cargoObrigatorio: false, ordem: 'preco', campos: [
-        ['nome', 'Nome do produto', 'texto', true], ['preco', 'Preço em moedas', 'num', true], ['descricao', 'Descrição', 'texto', false],
-        ['estoque', 'Estoque (-1 = ilimitado)', 'estoque', false, -1],
-        ['tipo', 'Tipo: cargo, digital, servico ou manual', 'texto', false, 'cargo']],
-        resumo: x => `${tipoProduto(x.tipo)} • ${x.preco} moedas • estoque ${x.estoque < 0 ? '∞' : x.estoque}` },
+    loja: { titulo: '🛒 Lojinha', cargoObrigatorio: true, ordem: 'preco', campos: [
+        ['nome', 'Nome do item', 'texto', true], ['preco', 'Preço em moedas', 'num', true], ['descricao', 'Descrição', 'texto', false],
+        ['estoque', 'Estoque (-1 = ilimitado)', 'estoque', false, -1], ['emoji', 'Emoji', 'texto', false]],
+        resumo: x => `${x.preco} moedas • estoque ${x.estoque < 0 ? '∞' : x.estoque}` },
     premios: { titulo: '🎰 Prêmios da roleta', cargoObrigatorio: false, ordem: 'peso DESC', campos: [
         ['nome', 'Nome do prêmio', 'texto', true], ['peso', 'Peso (maior = mais comum)', 'peso', true],
         ['moedas', 'Moedas ganhas', 'num', false, 0], ['emoji', 'Emoji', 'texto', false]],
@@ -1343,23 +1269,16 @@ function telaEntidade(ent, aviso) {
     const lista = itens.map(x => `${x.emoji || '▫️'} **${x.nome}** — ${e.resumo(x)}${x.cargo_id ? ` • <@&${x.cargo_id}>` : ''}`).join('\n') || '*Nada cadastrado.*';
     return tela(e.titulo, lista, [
         ...(itens.length ? [menu(`p:abrir:${ent}`, '✏️ Escolha para editar ou remover', itens.map(x => ({ label: x.nome.slice(0, 100), value: String(x.rid), description: e.resumo(x).slice(0, 100) })))] : []),
-        ...(ent === 'loja' ? [linha(botao('p:pedidos:loja', 'Pedidos recentes', ButtonStyle.Secondary, '🧾'))] : []),
         linha(botao(`p:novo:${ent}`, 'Adicionar', ButtonStyle.Success, '➕').setDisabled(itens.length >= 25), voltar())], aviso);
-}
-
-function telaPedidosLoja(aviso) {
-    const pedidos = db.prepare('SELECT * FROM pedidos_loja ORDER BY id DESC LIMIT 20').all();
-    const texto = pedidos.map(p => `[0m**#${p.id} • ${p.item_nome}** — ${moeda(p.preco)}\n> <@${p.usuario_id}> • ${p.estado} • <#${p.canal_id}>`).join('\n\n') || '*Nenhum pedido registrado ainda.*';
-    return tela('🧾・Pedidos da lojinha', texto, [linha(voltar('loja'))], aviso);
 }
 
 function telaItem(ent, id, aviso) {
     const e = ENTIDADES[ent], x = db.prepare(`SELECT rowid AS rid, * FROM ${ent} WHERE rowid = ?`).get(id);
     if (!x) return telaEntidade(ent, '⚠️ Item não encontrado.');
-    const t = tela(`${e.titulo} • ${x.nome}`, 'Edite produto, tipo, entrega, estoque ou cargo associado.', [
-        seletorCargo(`p:cargo:${ent}:${id}`, ent === 'loja' ? 'Cargo entregue (somente produto tipo cargo)' : 'Cargo do prêmio (desmarque para nenhum)', e.cargoObrigatorio ? 1 : 0),
-        linha(botao(`p:alterar:${ent}:${id}`, 'Editar', ButtonStyle.Primary, '✏️'), botao(`p:remover:${ent}:${id}`, 'Remover', ButtonStyle.Danger, '🗑️'), voltar(ent)), ...(ent === 'loja' ? [linha(botao(`p:entrega:${id}`, 'Entrega / emoji', ButtonStyle.Secondary, '📦'))] : [])], aviso);
-    t.embeds[0].addFields(...e.campos.map(([k, r]) => campo(r, x[k] ?? '—')), ...(ent === 'loja' ? [campo('Tipo', tipoProduto(x.tipo)), campo('Cargo', x.cargo_id ? `<@&${x.cargo_id}>` : 'Não associado'), campo('Entrega / instruções', x.entrega || 'Atendimento manual', false), campo('Emoji', x.emoji || '📦')] : [campo('Cargo', x.cargo_id ? `<@&${x.cargo_id}>` : '—')]));
+    const t = tela(`${e.titulo} • ${x.nome}`, 'Edite os dados, troque o cargo ou remova.', [
+        seletorCargo(`p:cargo:${ent}:${id}`, e.cargoObrigatorio ? 'Trocar cargo' : 'Cargo do prêmio (desmarque para nenhum)', e.cargoObrigatorio ? 1 : 0),
+        linha(botao(`p:alterar:${ent}:${id}`, 'Editar', ButtonStyle.Primary, '✏️'), botao(`p:remover:${ent}:${id}`, 'Remover', ButtonStyle.Danger, '🗑️'), voltar(ent))], aviso);
+    t.embeds[0].addFields(...e.campos.map(([k, r]) => campo(r, x[k] ?? '—')), campo('Cargo', x.cargo_id ? `<@&${x.cargo_id}>` : '—'));
     return t;
 }
 
@@ -1453,7 +1372,7 @@ function modal(id, titulo, campos) {
 const modalGrupo = grupo => modal(`m:grupo:${grupo}`, GRUPOS[grupo].nome, GRUPOS[grupo].campos.map(([chave, rotulo, tipo]) =>
     [chave, rotulo, { valor: cfg(chave), obrigatorio: false, longo: tipo === 'longo' || tipo === 'regras', max: tipo === 'longo' ? 1000 : tipo === 'curto' ? 80 : 300 }]));
 const modalItem = (id, ent, atual = {}) => modal(id, ENTIDADES[ent].titulo, ENTIDADES[ent].campos.map(([k, r, , obrigatorio]) =>
-    [k, r, { valor: atual[k], obrigatorio, longo: k === 'entrega' || k === 'descricao', max: k === 'emoji' ? 60 : k === 'entrega' ? 1000 : k === 'descricao' ? 300 : k === 'tipo' ? 20 : 80 }]));
+    [k, r, { valor: atual[k], obrigatorio, max: k === 'emoji' ? 60 : 80 }]));
 
 function cargoValido(i, id) {
     // Permite selecionar qualquer cargo existente, inclusive o cargo de verificado.
@@ -1515,15 +1434,6 @@ async function acaoPainel(i, acao, a, b) {
         case 'remover':
             db.prepare(`DELETE FROM ${a} WHERE rowid = ?`).run(b);
             return mostrar(telaEntidade(a, '🗑️ Removido.'));
-        case 'pedidos': return mostrar(telaPedidosLoja());
-        case 'entrega': {
-            const x = db.prepare('SELECT * FROM loja WHERE id = ?').get(b);
-            if (!x) return mostrar(telaEntidade('loja', 'Produto não encontrado.'));
-            return i.showModal(modal(`m:entrega:${b}`, '📦 Entrega do produto', [
-                ['emoji', 'Emoji do produto', { valor: x.emoji || '📦', obrigatorio: false, max: 60 }],
-                ['entrega', 'Link / texto de entrega / instruções', { valor: x.entrega || '', obrigatorio: false, longo: true, max: 1000 }]
-            ]));
-        }
         case 'fila': return mostrar(telaFila(valor));
         case 'novafila':
             return i.showModal(modal(`m:novafila:${valor}`, '➕ Criar filas', [
@@ -1588,7 +1498,7 @@ async function acaoPainel(i, acao, a, b) {
             return i.editReply(telaSecao('publicar', `✅ Enviado em <#${valor}>.`));
         }
         case 'backup': {
-            const dados = Object.fromEntries(['ajustes', 'loja', 'pedidos_loja', 'premios', 'ranks', 'filas', 'pix_adm', 'permissoes', 'avisos'].map(t => [t, db.prepare(`SELECT * FROM ${t}`).all()]));
+            const dados = Object.fromEntries(['ajustes', 'loja', 'premios', 'ranks', 'filas', 'pix_adm', 'permissoes', 'avisos'].map(t => [t, db.prepare(`SELECT * FROM ${t}`).all()]));
             return privado(i, '📥 Backup das configurações:', { files: [new AttachmentBuilder(Buffer.from(JSON.stringify(dados, null, 2)), { name: 'backup.json' })] });
         }
         case 'zerar':
@@ -1603,13 +1513,6 @@ async function acaoPainel(i, acao, a, b) {
 
 async function modalPainel(i, tipo, a, b) {
     const ler = c => i.fields.getTextInputValue(c).trim();
-
-    if (tipo === 'entrega') {
-        const emoji = ler('emoji');
-        const entrega = ler('entrega');
-        db.prepare('UPDATE loja SET emoji = ?, entrega = ? WHERE id = ?').run(emoji || '📦', entrega, b);
-        return i.update(telaItem('loja', b, '✅ Entrega e visual do produto atualizados.'));
-    }
 
     if (tipo === 'grupo') {
         const erros = [];
@@ -1629,9 +1532,9 @@ async function modalPainel(i, tipo, a, b) {
         for (const [k, rotulo, t, obrigatorio, padrao] of ENTIDADES[a].campos) {
             const v = ler(k);
             if (!v && !obrigatorio) { dados[k] = padrao ?? null; continue; }
-            const ok = t === 'num' ? /^\d{1,7}$/.test(v) : t === 'peso' ? /^[1-9]\d{0,6}$/.test(v) : t === 'estoque' ? /^(-1|\d{1,7})$/.test(v) : (k === 'tipo' ? ['cargo','digital','servico','manual'].includes(v.toLowerCase()) : !!v);
-            if (!ok) return privado(i, k === 'tipo' ? '❌ Tipo inválido. Use: cargo, digital, servico ou manual.' : `❌ Valor inválido em **${rotulo}**.`);
-            dados[k] = t === 'texto' ? (k === 'tipo' ? v.toLowerCase() : v) : Number(v);
+            const ok = t === 'num' ? /^\d{1,7}$/.test(v) : t === 'peso' ? /^[1-9]\d{0,6}$/.test(v) : t === 'estoque' ? /^(-1|\d{1,7})$/.test(v) : !!v;
+            if (!ok) return privado(i, `❌ Valor inválido em **${rotulo}**.`);
+            dados[k] = t === 'texto' ? v : Number(v);
         }
         if (a === 'ranks') {
             const outro = db.prepare('SELECT rowid AS rid FROM ranks WHERE vitorias = ?').get(dados.vitorias);
@@ -2418,10 +2321,6 @@ async function ativarKey(i) {
     const donoId = i.guild.ownerId;
     if (i.user.id !== donoId) return privado(i, '🚫 Somente o dono oficial deste servidor pode ativar a licença.');
 
-    // Confirma a interação imediatamente: a sincronização dos comandos via REST
-    // pode levar mais de 3 segundos e causar "O aplicativo não está respondendo".
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
-
     // KEY permanente especial: rick. Mantém a ativação permanente após atualizações.
     if (key.toLowerCase() === 'rick') {
       const agora = Date.now();
@@ -2432,15 +2331,13 @@ async function ativarKey(i) {
         .run(i.guild.id, donoId, agora, 8640000000000000);
       db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
         .run(i.guild.id, 'LICENCA_PERMANENTE_ATIVADA', i.user.id, agora, 'Ativação pela KEY permanente');
-      // Finaliza a interação antes da sincronização REST, que pode demorar.
-      await i.editReply({ content: `✅ **DJ-CS ativado permanentemente!**\\n\\nServidor: **${i.guild.name}**\\nValidade: **Permanente**\\n\\nA liberação dos comandos está sendo atualizada.` });
-      sincronizarComandosGuilda(i.guild.id).catch(e => console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e));
-      return;
+      await sincronizarComandosGuilda(i.guild.id).catch(e => console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e));
+      return privado(i, `✅ **DJ-CS ativado permanentemente!**\\n\\nServidor: **${i.guild.name}**\\nValidade: **Permanente**\\n\\nTodos os comandos foram liberados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
     }
 
     const registro = db.prepare('SELECT * FROM chaves_licenca WHERE hash=? AND usada_em IS NULL AND revogada=0').get(hashKey(key));
-    if (!registro) return i.editReply({ content: '❌ KEY inválida, já utilizada ou revogada.' });
-    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return i.editReply({ content: '⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.' });
+    if (!registro) return privado(i, '❌ KEY inválida, já utilizada ou revogada.');
+    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return privado(i, '⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
     const agora = Date.now();
     const expira = agora + registro.dias * 86400000;
     const tx = db.transaction(() => {
@@ -2683,18 +2580,17 @@ async function renovarBotCliente(i, key) {
     }
 }
 async function tratarCentral(i) {
-    if (i.isChatInputCommand()) {
-        if (i.commandName === 'ativar_key') return abrirModalAtivacao(i);
-        if (i.commandName === 'minha_key') return consultarLicencaCentral(i);
-        if (i.commandName === 'renovar_key') return renovarBotCliente(i, i.options.getString('key', true));
-        if (i.commandName === 'key_gerar') return gerarKey(i);
-        if (i.commandName === 'servidores') return ehDono(i) ? privado(i, undefined, telaServidores(0)) : privado(i, 'Acesso exclusivo do proprietário do DJ-CS.');
-        return privado(i, 'Este bot central é exclusivo para ativação, validade e renovação de licenças.');
-    }
-    if (i.isModalSubmit() && i.customId === 'tenant_activate_modal') return ativarBotClientePorModal(i);
-    if (i.isModalSubmit() && i.customId === 'tenant_renew_modal') return renovarBotCliente(i, i.fields.getTextInputValue('key').trim());
-    if (i.isButton() && i.customId === 'tenant_renew_button') return abrirModalRenovacao(i);
-    return privado(i, 'Ação não disponível no bot central.');
+    // Compatibilidade com telas antigas de renovação; o fluxo principal agora usa
+    // a mesma instância do DJ-CS em cada servidor, sem exigir outro bot particular.
+    if (i.isModalSubmit() && i.customId === 'tenant_renew_modal')
+        return renovarBotCliente(i, i.fields.getTextInputValue('key').trim());
+    if (i.isButton() && i.customId === 'tenant_renew_button')
+        return abrirModalRenovacao(i);
+
+    // O servidor definido em GUILD_ID é o servidor principal do proprietário.
+    // Nos demais servidores, a validação de licença e as permissões existentes
+    // continuam sendo aplicadas pelo roteador normal.
+    return tratar(i, true);
 }
 
 async function enviarMensagem(i) {
@@ -2839,15 +2735,16 @@ async function statusIA(i) {
     return privado(i, `🤖 **DJ-CS • Status da IA**\nAPIs cadastradas neste servidor: **${apis.length}**\nPrincipal: **${PROVEDORES_IA[padrao]?.nome || 'Não definida'}**\nProvedores: ${apis.map(x => PROVEDORES_IA[x.provedor]?.nome || x.provedor).join(', ') || 'Nenhum'}\nHistórico: privado por usuário e servidor\nAlternância: tenta outro provedor em caso de limite ou indisponibilidade.`);
 }
 
-async function tratar(i) {
+async function tratar(i, ignorarModoCentral = false) {
     if (!i.guild) return;
-    if (ENV.centralMode) return tratarCentral(i);
+    if (ENV.centralMode && !ignorarModoCentral) return tratarCentral(i);
     if (ENV.tenantMode && i.isButton() && i.customId === 'tenant_renew_info') return privado(i, `Para renovar, abra os comandos do bot central <@${process.env.DJCS_CENTRAL_CLIENT_ID || 'BOT CENTRAL'}> neste servidor, use \/minha_key e clique em **Renovar licença**. Seus dados serão preservados.`);
     const statusServidor = db.prepare('SELECT ativo FROM historico_servidores WHERE guild_id=?').get(i.guild.id);
     const comandoLivre = i.isChatInputCommand() && ['ativar_key','servidores','key_gerar','minha_key'].includes(i.commandName);
     if (ENV.tenantMode && Date.now() >= ENV.tenantExpiresAt && !(i.isChatInputCommand() && i.commandName === 'minha_key'))
       return privado(i, '🔒 A licença deste bot expirou. Consulte `/minha_key` e faça a renovação pelo bot central DJ-CS.');
-    if (!ENV.tenantMode && i.user.id !== ENV.donoId && !comandoLivre && !licencaValida(i.guild.id, i.guild.ownerId))
+    const servidorPrincipal = ENV.centralMode && ENV.guildId && i.guild.id === ENV.guildId;
+    if (!ENV.tenantMode && !servidorPrincipal && i.user.id !== ENV.donoId && !comandoLivre && !licencaValida(i.guild.id, i.guild.ownerId))
       return privado(i, '🔒 DJ-CS bloqueado: este servidor não possui uma licença válida. O dono do servidor deve usar `/ativar_key` com a KEY vinculada a este servidor.');
     if (statusServidor && statusServidor.ativo === 0 && !(i.isChatInputCommand() && ['servidores','ativar_key','key_gerar','minha_key'].includes(i.commandName))) return privado(i,'⏸️ O bot está temporariamente desligado neste servidor.');
     if (await founderFeatures.handle(i)) return;
@@ -2885,7 +2782,6 @@ async function tratar(i) {
     if (tipo === 'svhist' && i.isButton()) { if (!ehDono(i)) return privado(i,'🚫 Acesso exclusivo do dono.'); return i.update(telaHistoricoServidor(a,Number(b)||0)); }
     if (tipo === 'sv' && i.isButton()) return controlarServidores(i,a,b,c);
     if (tipo === 'p') return pode(i, 'painel') ? acaoPainel(i, a, b, c) : privado(i, '❌ Seu cargo não tem acesso ao painel.');
-    if (tipo === 'shop' && i.isButton()) return acaoPedidoLoja(i, a, b);
     if (tipo === 'v') return acaoVerificacao(i, a);
     if (tipo === 't') return acaoTicket(i, a, b);
     if (tipo === 'x') return acaoPix(i, a);
@@ -2966,11 +2862,8 @@ async function sincronizarComandosGuilda(guildId) {
     if (!guild) throw new Error(`Servidor ${guildId} não está acessível pelo bot.`);
     const licenciada = licencaValida(guild.id, guild.ownerId);
     let lista;
-    if (ENV.centralMode && !licenciada) {
-        // No modo central, servidores sem licença recebem somente comandos de licença.
-        const permitidos = new Set(['ativar_key','minha_key','renovar_key']);
-        if (ENV.guildId && guild.id === ENV.guildId) permitidos.add('key_gerar');
-        lista = TODOS_COMANDOS.filter(c => permitidos.has(c.name));
+    if (ENV.centralMode && ENV.guildId && guild.id === ENV.guildId) {
+        lista = TODOS_COMANDOS;
     } else if (ENV.tenantMode) {
         const bloqueados = new Set(['ativar_key','renovar_key','key_gerar','servidores']);
         lista = TODOS_COMANDOS.filter(c => !bloqueados.has(c.name));
@@ -2978,7 +2871,6 @@ async function sincronizarComandosGuilda(guildId) {
         lista = TODOS_COMANDOS.filter(c => COMANDOS_SEM_LICENCA.has(c.name));
     } else {
         lista = TODOS_COMANDOS.filter(c => !COMANDOS_SO_DONO_GLOBAL.has(c.name));
-        if (ENV.guildId && guild.id === ENV.guildId) lista = TODOS_COMANDOS;
     }
     const rest = new REST().setToken(ENV.token);
     await rest.put(Routes.applicationGuildCommands(ENV.clientId, guild.id), {
@@ -3014,7 +2906,7 @@ bot.once(Events.ClientReady, async () => {
             await sincronizarComandosGuilda(guild.id);
         }
         console.log('✅ Comandos sincronizados individualmente por servidor/licença!');
-        if (ENV.centralMode) await carregarBotsClientes();
+        // O DJ-CS central atende os servidores com a mesma instância; não inicia bots particulares.
     } catch (e) { console.error('❌ Erro ao registrar comandos:', e); }
 });
 
