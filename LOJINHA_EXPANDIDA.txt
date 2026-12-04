@@ -1,0 +1,17 @@
+DJ-CS — LOJINHA EXPANDIDA
+
+Tipos de produto: cargo, digital, servico e manual.
+Toda compra debita moedas internas, reserva estoque e abre um canal privado de pedido.
+Produtos digitais podem mostrar texto/link configurado. Serviços e entregas manuais ficam em atendimento privado.
+A equipe pode marcar como concluído; comprador ou equipe podem fechar o pedido.
+
+Configuração: /painel > Lojinha > Adicionar.
+Tipos aceitos exatamente: cargo, digital, servico, manual.
+Após cadastrar, abra o produto e use Entrega / emoji. Para tipo cargo, selecione o cargo no seletor.
+
+Permissões: Gerenciar Canais, Ver Canais, Enviar Mensagens, Inserir Links.
+Para produtos cargo: Gerenciar Cargos e hierarquia de cargos correta.
+Categoria opcional: ticket_categoria_id (categoria de tickets).
+
+Checkout: moedas internas do servidor. Não há integração de pagamento externo nesta versão.
+Banco: migração automática das colunas tipo/entrega e tabela pedidos_loja; mantenha o banco existente.

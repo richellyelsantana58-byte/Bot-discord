@@ -154,3 +154,19 @@ A pasta `assets/icons/` contém 13 ícones PNG transparentes (128×128) e seus S
 O bot precisa da permissão **Usar emojis externos** quando os emojis estiverem em outro servidor. Os PNGs têm fundo transparente e traço branco; em fundos claros podem ficar pouco visíveis.
 
 Biblioteca de referência visual pesquisada: [Lucide Icons no GitHub](https://github.com/lucide-icons/lucide), projeto de ícones vetoriais de código aberto (licença ISC; alguns ícones derivados de Feather mantêm aviso MIT). Os arquivos incluídos nesta pasta são desenhos do pacote DJ-CS, não uma cópia dos arquivos do repositório.
+
+
+## Lojinha expandida
+
+A loja aceita quatro tipos de produto cadastrados em `/painel` > **Lojinha**:
+
+- `cargo`: entrega automaticamente o cargo associado (o cargo deve estar acima do bot).
+- `digital`: exibe no canal privado de pedido o link ou texto configurado em **Entrega / emoji**.
+- `servico`: abre um canal privado para combinar a execução do serviço.
+- `manual`: abre um canal privado para a equipe entregar o produto manualmente.
+
+Toda compra usa o saldo de moedas interno do servidor, reserva uma unidade do estoque e cria um canal privado com o comprador e a equipe. O canal usa a categoria configurada para tickets (`ticket_categoria_id`), quando houver. A equipe pode marcar o pedido como concluído; comprador ou equipe podem fechar o canal. O painel da loja mostra pedidos recentes.
+
+Para cadastrar: abra `/painel` > **Lojinha** > **Adicionar**. Informe nome, preço em moedas, descrição, estoque (`-1` para ilimitado) e tipo (`cargo`, `digital`, `servico` ou `manual`). Depois abra o item e use **Entrega / emoji** para configurar o emoji e, para produtos digitais, o texto ou link entregue. Para produtos do tipo `cargo`, associe o cargo no seletor do item.
+
+Permissões necessárias: **Gerenciar Canais**, **Ver Canais**, **Enviar Mensagens**, **Inserir Links** e acesso à categoria de tickets. Para produtos do tipo `cargo`, também é necessário **Gerenciar Cargos**, com o cargo do bot acima do cargo vendido. O checkout desta implementação usa apenas moedas internas do servidor; não processa pagamentos externos.
