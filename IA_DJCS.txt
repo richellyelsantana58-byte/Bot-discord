@@ -1,0 +1,34 @@
+DJ-CS • INTELIGÊNCIA ARTIFICIAL
+
+O que esta versão inclui
+- Resposta no chat quando um membro menciona diretamente o bot (@DJ-CS).
+- Comando /ia para perguntas privadas.
+- Histórico curto por usuário e servidor; contexto público separado do privado.
+- Fallback: tenta os outros provedores cadastrados quando o principal falha ou atinge limite.
+- Chaves criptografadas no banco usando IA_ENCRYPTION_KEY.
+- Provedores: Groq, OpenRouter, Together AI, Cerebras, Google Gemini e Mistral AI.
+
+CONFIGURAÇÃO OBRIGATÓRIA NA RAILWAY
+1. Crie a variável IA_ENCRYPTION_KEY com um segredo aleatório forte de pelo menos 32 caracteres.
+2. Guarde esse valor permanentemente. Não o troque depois de cadastrar chaves, pois ele é usado para descriptografá-las.
+3. Faça deploy.
+4. No servidor, um administrador executa /ia_api_adicionar.
+5. Escolha o provedor, informe a API Key e o ID exato de um modelo disponível na conta desse provedor.
+6. Repita para cadastrar mais provedores. Use /ia_api_lista, /ia_api_padrao e /ia_status.
+7. Mencione o bot em um canal de texto: @DJ-CS sua pergunta.
+
+OBSERVAÇÕES
+- Os planos gratuitos têm limites, cotas e modelos disponíveis que podem mudar. O cadastro da API não significa uso ilimitado ou garantia de gratuidade permanente.
+- Use o ID de modelo mostrado no painel oficial do provedor. Modelos e cotas variam por conta e região.
+- O bot precisa do intent Message Content habilitado no Discord Developer Portal e permissão para ver/enviar mensagens no canal.
+- O recurso de conversa por voz em canais de voz NÃO está incluído nesta etapa. Para isso ainda será necessário integrar reconhecimento de fala, detecção da palavra de ativação ("DJ" / "DJ, acorda") e síntese de voz, além de testar a conexão de áudio do Discord.
+- Não publique API Keys em canais. O comando responde de forma privada e o banco guarda as chaves criptografadas.
+
+COMANDOS
+/ia pergunta:<texto>         Pergunta privada à IA
+/ia_limpar                    Limpa o histórico privado do usuário
+/ia_status                    Mostra os provedores configurados
+/ia_api_adicionar             Cadastra uma API (administrador)
+/ia_api_remover               Remove uma API (administrador)
+/ia_api_lista                 Lista provedores sem revelar chaves
+/ia_api_padrao                Define o provedor principal (administrador)

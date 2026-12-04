@@ -398,9 +398,12 @@ const creditar = (id, valor) => { usuario(id); db.prepare('UPDATE usuarios SET m
 const ehDono = i => !!ENV.donoId && i.user.id === ENV.donoId;
 // No modo central, ações de fundador só podem ser executadas pelo dono global
 // dentro do servidor principal explicitamente configurado na Railway.
+// O DONO_ID é a identidade do proprietário global do DJ-CS.
+// Ele pode administrar o servidor principal configurado em GUILD_ID mesmo
+// que o Discord mostre outro usuário como proprietário formal da guilda.
 const ehDonoPrincipal = i => !ENV.centralMode
     ? ehDono(i)
-    : !!(ENV.guildId && i.guild?.id === ENV.guildId && ehDono(i) && i.user.id === i.guild?.ownerId);
+    : !!(ENV.guildId && i.guild?.id === ENV.guildId && ehDono(i));
 const temCargo = (i, chave) => !!cfg(chave) && !!i.member?.roles?.cache?.has(cfg(chave));
 const ehAdmin = i => ehDono(i) || i.user.id === i.guild?.ownerId || !!i.memberPermissions?.has(PermissionFlagsBits.Administrator) || temCargo(i, 'cargo_admin_id');
 const ehMediador = i => ehAdmin(i) || pode(i, 'mediador') || !!db.prepare('SELECT 1 FROM mediadores WHERE id = ?').get(i.user.id) || !!db.prepare('SELECT 1 FROM f2_mediadores WHERE guild_id = ? AND user_id = ?').get(i.guild?.id, i.user.id);
@@ -2325,57 +2328,67 @@ async function gerarKey(i) {
     return privado(i, `🔑 **KEY GERADA**\n\n\`${key}\`\n\n**Dono autorizado:** <@${dono.id}> (\`${dono.id}\`)\n**Servidor autorizado:** \`${guildId}\`\n**Validade:** ${dias} dia(s)\n\nA chave só pode ser ativada pelo dono indicado, dentro do servidor indicado. Ela não pode ser transferida. Guarde-a: ela não será exibida novamente.`);
 }
 async function ativarKey(i) {
-    // Reconhece a interação imediatamente; a publicação de comandos pode demorar
-    // mais que os 3 segundos permitidos pelo Discord.
+    // Responde imediatamente para evitar timeout da interação do Discord.
     await i.deferReply({ flags: MessageFlags.Ephemeral });
     const responder = content => i.editReply({ content });
-    const key = i.options.getString('key', true).trim();
-    const donoId = i.guild.ownerId;
-    if (i.user.id !== donoId) return responder('🚫 Somente o dono oficial deste servidor pode ativar a licença.');
+    if (!i.guild) return responder('❌ Use /ativar_key dentro de um servidor Discord.');
 
-    // KEY especial do fundador: Rick só pode ser usada pelo dono global
-    // no servidor principal configurado em GUILD_ID. Nunca é uma KEY universal.
+    const key = i.options.getString('key', true).trim();
+    const donoServidorId = i.guild.ownerId;
+
+    // KEY especial do fundador: valida exclusivamente DONO_ID + GUILD_ID.
+    // Não exige que DONO_ID também seja o ownerId formal retornado pelo Discord.
     if (key.toLowerCase() === 'rick') {
-      if (!ENV.centralMode || !ENV.guildId || i.guild.id !== ENV.guildId || i.user.id !== ENV.donoId || i.user.id !== i.guild.ownerId) {
-        return responder('🚫 A KEY Rick é exclusiva do dono global no servidor principal. Confira GUILD_ID e DONO_ID na Railway.');
+      const centralAtivo = ENV.centralMode === true;
+      const servidorConfere = !!ENV.guildId && i.guild.id === ENV.guildId;
+      const usuarioConfere = !!ENV.donoId && i.user.id === ENV.donoId;
+      if (!centralAtivo || !servidorConfere || !usuarioConfere) {
+        const motivos = [];
+        if (!centralAtivo) motivos.push('DJCS_CENTRAL_MODE precisa ser 1');
+        if (!servidorConfere) motivos.push('GUILD_ID não corresponde ao ID deste servidor');
+        if (!usuarioConfere) motivos.push('DONO_ID não corresponde ao ID da sua conta');
+        return responder(`🚫 A KEY Rick não foi autorizada.
+
+Verificação: ${motivos.join('; ')}.
+
+Confira os valores na Railway (sem espaços extras) e reinicie o serviço.`);
       }
       const agora = Date.now();
       db.prepare(`INSERT INTO licencas (guild_id,dono_id,chave_id,ativada_em,expira_em,ativa)
         VALUES (?,?,0,?,?,1)
         ON CONFLICT(guild_id) DO UPDATE SET dono_id=excluded.dono_id,chave_id=0,
         ativada_em=excluded.ativada_em,expira_em=excluded.expira_em,ativa=1`)
-        .run(i.guild.id, donoId, agora, 8640000000000000);
+        .run(i.guild.id, donoServidorId, agora, 8640000000000000);
       db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
         .run(i.guild.id, 'LICENCA_PERMANENTE_ATIVADA', i.user.id, agora, 'Ativação pela KEY permanente');
       try {
         await sincronizarComandosGuilda(i.guild.id);
-        return responder(`✅ **DJ-CS ativado permanentemente!**\n\nServidor: **${i.guild.name}**\nValidade: **Permanente**\n\nTodos os comandos foram liberados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
+        return responder(`✅ **DJ-CS ativado permanentemente!**\n\nServidor: **${i.guild.name}**\nValidade: **Permanente**\n\nTodos os comandos permitidos ao dono global foram publicados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
       } catch (e) {
         console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e);
-        return responder(`✅ A KEY Rick foi ativada permanentemente, mas não consegui publicar os comandos automaticamente.\n\nErro de sincronização: ${String(e.message).slice(0,250)}\n\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação no servidor.`);
+        return responder(`⚠️ A KEY Rick foi validada e a licença permanente foi gravada, mas a publicação dos comandos falhou.\n\nErro: ${String(e.message).slice(0,250)}\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação.`);
       }
     }
 
+    // Keys normais continuam restritas ao dono oficial do servidor.
+    if (i.user.id !== donoServidorId) return responder('🚫 Somente o dono oficial deste servidor pode ativar uma licença comum.');
     const registro = db.prepare('SELECT * FROM chaves_licenca WHERE hash=? AND usada_em IS NULL AND revogada=0').get(hashKey(key));
     if (!registro) return responder('❌ KEY inválida, já utilizada ou revogada.');
-    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return responder('⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
+    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoServidorId) return responder('⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
     const agora = Date.now();
     const expira = agora + registro.dias * 86400000;
     const tx = db.transaction(() => {
       const consumo = db.prepare('UPDATE chaves_licenca SET usada_em=? WHERE id=? AND usada_em IS NULL AND revogada=0').run(agora, registro.id);
       if (consumo.changes !== 1) throw new Error('A KEY já foi utilizada ou revogada por outra operação.');
-      db.prepare('INSERT INTO licencas (guild_id,dono_id,chave_id,ativada_em,expira_em,ativa) VALUES (?,?,?,?,?,1) ON CONFLICT(guild_id) DO UPDATE SET dono_id=excluded.dono_id,chave_id=excluded.chave_id,ativada_em=excluded.ativada_em,expira_em=excluded.expira_em,ativa=1')
-        .run(i.guild.id, donoId, registro.id, agora, expira);
-      db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
-        .run(i.guild.id, 'LICENCA_ATIVADA', i.user.id, agora, `Licença válida por ${registro.dias} dia(s)`);
+      db.prepare('INSERT INTO licencas (guild_id,dono_id,chave_id,ativada_em,expira_em,ativa) VALUES (?,?,?,?,?,1) ON CONFLICT(guild_id) DO UPDATE SET dono_id=excluded.dono_id,chave_id=excluded.chave_id,ativada_em=excluded.ativada_em,expira_em=excluded.expira_em,ativa=1').run(i.guild.id, donoServidorId, registro.id, agora, expira);
     });
-    tx();
     try {
+      tx();
       await sincronizarComandosGuilda(i.guild.id);
-      return responder(`✅ Licença ativada para **${i.guild.name}**.\nValidade até <t:${Math.floor(expira/1000)}:F>.\n\nOs comandos do DJ-CS foram liberados neste servidor. Se a lista não atualizar imediatamente, feche e abra novamente o menu de comandos /.`);
+      return responder(`✅ **DJ-CS ativado!**\n\nServidor: **${i.guild.name}**\nValidade: <t:${Math.floor(expira/1000)}:F>\n\nOs comandos disponíveis para este servidor foram publicados.`);
     } catch (e) {
-      console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e);
-      return responder(`✅ A licença foi ativada, mas a publicação dos comandos falhou.\n\nErro: ${String(e.message).slice(0,250)}\n\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação no servidor.`);
+      console.error(`Falha ao ativar/sincronizar licença em ${i.guild.id}:`, e);
+      return responder(`⚠️ A licença foi processada, mas houve falha ao publicar os comandos.\nErro: ${String(e.message).slice(0,250)}`);
     }
 }
 

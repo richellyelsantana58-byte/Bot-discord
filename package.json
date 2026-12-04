@@ -2,7 +2,7 @@
   "name": "joryel-bot",
   "version": "1.0.1",
   "private": true,
-  "description": "DJ-CS multi-bot licensing manager and isolated client bot instances",
+  "description": "DJ-CS single-instance multi-server Discord bot with per-server licensing",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
