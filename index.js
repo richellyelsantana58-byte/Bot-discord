@@ -2418,6 +2418,10 @@ async function ativarKey(i) {
     const donoId = i.guild.ownerId;
     if (i.user.id !== donoId) return privado(i, '🚫 Somente o dono oficial deste servidor pode ativar a licença.');
 
+    // Confirma a interação imediatamente: a sincronização dos comandos via REST
+    // pode levar mais de 3 segundos e causar "O aplicativo não está respondendo".
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+
     // KEY permanente especial: rick. Mantém a ativação permanente após atualizações.
     if (key.toLowerCase() === 'rick') {
       const agora = Date.now();
