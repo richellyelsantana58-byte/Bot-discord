@@ -1,8 +1,21 @@
-DJ-CS — atualização incremental
+DJ-CS 2.0 — ATUALIZAÇÃO DE ARQUITETURA
 
-Mantido: base multi-bot/licenças, PIX, arenas, painéis, fila de influenciador e confirmação dupla.
-Adicionado: minijogos básicos (Campo Minado, Adivinhe o Número, Pedra-Papel-Tesoura e Quiz), conexão silenciosa a canal de voz, formulário de parceria com revisão administrativa, consentimento de DM e campanhas limitadas a membros opt-in.
-Limitação conhecida: comprovantes de parceria exigem revisão humana; análise automática de imagens por IA não está implementada nesta versão.
-Instalação: npm install && npm start
-Validação executada: node --check index.js; node --check founder_features.js.
-Não foi possível validar a operação em um servidor Discord real nesta execução.
+Mantido: recursos existentes do bot, Founder, arenas, ranking, loja, PIX, tickets, verificação, IA, minijogos e demais funções já presentes no pacote-base.
+
+Arquitetura multi-bot:
+- Cada cliente informa seu próprio token e ID de aplicação.
+- Cada bot particular inicia em processo independente.
+- Dados SQLite operacionais isolados por servidor em database/tenants/<GUILD_ID>.db.
+- Processo central restaura bots ativos ao iniciar e monitora reinicializações.
+
+Supabase:
+- Integração em src/infrastructure/supabase.js e src/services/central-sync.js.
+- Sincronização inicial e periódica de clientes, Keys, bots, servidores e auditoria.
+- A tabela de auditoria usa source_event_id para evitar duplicações.
+
+Validação nesta preparação:
+- node --check index.js: aprovado.
+- node --check founder_features.js: aprovado.
+- node --check dos módulos Supabase: aprovado.
+- Integridade do ZIP: será conferida após empacotamento.
+- Não foi realizado login real no Discord/Railway nem deploy de produção.

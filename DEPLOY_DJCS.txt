@@ -1,47 +1,15 @@
-DJ-CS BOT — ATUALIZAÇÃO DE PAINÉIS
+DEPLOY DJ-CS — VERSÃO SUPABASE
 
-1. Pare o bot e envie TODOS os arquivos deste ZIP para a pasta principal da hospedagem.
-2. Não envie apenas index.js e package.json: founder_features.js também é obrigatório.
-3. Mantenha a pasta database em volume persistente. Faça backup antes de substituir arquivos. A nova arquitetura cria um banco separado por cliente; não migra automaticamente dados de um bot único antigo.
-4. Para esta versão multi-bot, configure DISCORD_TOKEN (bot central), CLIENT_ID, DONO_ID, GUILD_ID (servidor principal onde você gera Keys), DJCS_CENTRAL_MODE=1 e TOKEN_ENCRYPTION_KEY (segredo aleatório de 32+ caracteres). Configure IA_ENCRYPTION_KEY separadamente se usar IA.
-5. O bot precisa de Ver canais, Enviar mensagens e Inserir links/embeds no canal do painel.
-6. Para tickets, também precisa de Gerenciar canais e acesso à categoria de tickets.
-7. Para verificação, precisa de Gerenciar cargos e o cargo do bot deve ficar acima do cargo VERIFICADO.
-8. Reinicie o bot. Abra /painel > Verificação ou Tickets, escolha o canal e publique novamente.
+1. No Supabase, abra o projeto DJ-CS.
+2. Em Project Settings > API Keys, copie a chave secreta service_role/secret.
+3. Na Railway, configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY.
+4. Mantenha TOKEN_ENCRYPTION_KEY estável (32+ caracteres) e IA_ENCRYPTION_KEY separado.
+5. Mantenha DISCORD_TOKEN, CLIENT_ID, DONO_ID, GUILD_ID e DJCS_CENTRAL_MODE=1 do bot central.
+6. Faça deploy e confira os logs: deve aparecer "Supabase sincronizado".
+7. Mantenha um volume persistente montado na pasta /app/database para os dados SQLite dos servidores.
 
-IMPORTANTE: a republicação agora procura o painel antigo e edita a mesma mensagem,
-substituindo os botões/componentes antigos pelos atuais. Se o canal for alterado,
-o novo painel é publicado primeiro e o antigo é removido depois.
-
-O banco antigo continua com o nome interno database/joryel_pro.db para preservar
-os dados das instalações anteriores. A identidade visível do projeto é DJ-CS.
-
-ATUALIZAÇÃO RODÍZIO E FILAS DE INFLUENCIADOR
-
-- Use /rodizio adicionar para cadastrar os mediadores deste servidor.
-- Use /rodizio painel e escolha o canal para enviar o painel administrativo.
-- Use /fila_influ criar. O primeiro campo de configuração é jogo; depois informe título, preço exibido, modo, regras, vagas e canal.
-- O bot cria canais privados para as partidas com influenciador. Dê a ele a permissão Gerenciar Canais.
-- Durante uma partida, o botão da fila permite entrar como próximo, sem abrir uma segunda arena. Um administrador finaliza a arena no botão dentro do canal privado.
-- O valor configurado é apenas informativo e não é cobrado pelo bot.
-
-SISTEMA MULTI-BOT POR CLIENTE
-- O bot central fica no servidor de cada cliente e mantém apenas os comandos de ativação, validade e renovação.
-- /key_gerar dono servidor_id dias — gera KEY de uso único vinculada ao dono e servidor (somente DONO_ID).
-- /ativar_key — abre formulário privado com KEY, ID do servidor, ID da aplicação e token do bot particular.
-- /minha_key — consulta a validade. No bot central, mostra botão Renovar licença; no bot particular, mostra validade e orientação de renovação.
-- /renovar_key key — renova a licença e reinicia o bot particular.
-- O ID do usuário proprietário é obtido automaticamente da conta que executa a ativação.
-- O token é armazenado criptografado; não aparece em mensagens nem logs.
-- Cada bot particular roda em processo próprio e usa database/tenants/<ID_DO_SERVIDOR>.db.
-- Ao vencer, o processo do cliente encerra; o bot central continua online para renovar.
-- Configure volume persistente em database e mantenha TOKEN_ENCRYPTION_KEY inalterada.
-- O host precisa suportar processos Node filhos e recursos suficientes para todos os bots conectados. Cada cliente começa com as configurações padrão; dados antigos não são importados automaticamente.
-
-IA DJ-CS:
-- Configure GROQ_API_KEY nas variáveis privadas da hospedagem.
-- Opcional: GROQ_MODEL=openai/gpt-oss-20b
-- Reinicie o bot após salvar as variáveis.
-- Comandos: /ia, /ia_limpar e /ia_status.
-- A API gratuita tem cotas e pode retornar limite temporário.
-
+IMPORTANTE:
+- O cliente informa o token do próprio bot no fluxo de ativação.
+- Nunca peça ou cole tokens de bot no chat.
+- Nunca coloque SUPABASE_SERVICE_ROLE_KEY em frontend, Discord ou repositório público.
+- Cada cliente tem arquivo SQLite separado em database/tenants/<GUILD_ID>.db.

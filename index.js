@@ -3037,6 +3037,22 @@ bot.once(Events.ClientReady, async () => {
         console.error('❌ No modo central, GUILD_ID e DONO_ID devem ser IDs Discord válidos de 17 a 20 dígitos.');
         process.exit(1); return;
     }
+    if (ENV.centralMode) {
+        try {
+            const { createCentralSync } = require('./src/services/central-sync');
+            const centralSync = createCentralSync(db);
+            const resultado = await centralSync.sync();
+            console.log(`☁️ Supabase sincronizado: ${resultado.customers} clientes, ${resultado.keys} keys, ${resultado.bots} bots.`);
+            const timerSupabase = setInterval(() => centralSync.sync()
+                .then(r => console.log(`☁️ Supabase atualizado: ${r.bots} bots, ${r.events} eventos.`))
+                .catch(e => console.error(`❌ Falha na sincronização Supabase: ${e.message}`)), 15000);
+            timerSupabase.unref?.();
+        } catch (e) {
+            console.error(`❌ Não foi possível iniciar a integração com o Supabase: ${e.message}`);
+            process.exit(1);
+            return;
+        }
+    }
     atualizarStatus();
     if (ENV.tenantMode) {
         const guild = bot.guilds.cache.get(ENV.tenantGuildId);
@@ -3052,6 +3068,9 @@ bot.once(Events.ClientReady, async () => {
         monitor.unref?.();
         return;
     }
+    if (ENV.centralMode) {
+        await carregarBotsClientes();
+    }
     const rest = new REST().setToken(ENV.token);
     try {
         // Remove o registro global antigo: cada servidor passa a receber apenas os comandos permitidos pela sua licença.
@@ -3061,7 +3080,7 @@ bot.once(Events.ClientReady, async () => {
             await sincronizarComandosGuilda(guild.id);
         }
         console.log('✅ Comandos sincronizados individualmente por servidor/licença!');
-        // O DJ-CS central atende os servidores com a mesma instância; não inicia bots particulares.
+        // Cada cliente tem sua própria instância; o processo central apenas gerencia as instâncias e licenças.
     } catch (e) { console.error('❌ Erro ao registrar comandos:', e); }
 });
 
@@ -3069,8 +3088,8 @@ process.on('unhandledRejection', e => console.error('Erro não tratado:', e));
 
 if (require.main !== module) {
     module.exports = { tratar, comandoPerfil, filtrarMensagem, entrouMembro, auditoria, db, bot, comandos: [...comandos, ...COMANDOS_MOD, ...founderFeatures.commands], founderFeatures }; // usado apenas em testes
-} else if (!ENV.token || !ENV.clientId || (ENV.centralMode && (!ENV.donoId || !process.env.TOKEN_ENCRYPTION_KEY || process.env.TOKEN_ENCRYPTION_KEY.length < 32))) {
-    console.error('❌ Defina DISCORD_TOKEN, CLIENT_ID, DONO_ID e, no modo central, TOKEN_ENCRYPTION_KEY (32+ caracteres).');
+} else if (!ENV.token || !ENV.clientId || (ENV.centralMode && (!ENV.donoId || !process.env.TOKEN_ENCRYPTION_KEY || process.env.TOKEN_ENCRYPTION_KEY.length < 32 || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY))) {
+    console.error('❌ Defina DISCORD_TOKEN, CLIENT_ID, DONO_ID, TOKEN_ENCRYPTION_KEY (32+ caracteres), SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no modo central.');
     process.exit(1);
 } else {
     bot.login(ENV.token).catch(e => {

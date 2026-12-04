@@ -1,38 +1,15 @@
-DJ-CS — VERIFICAÇÃO DA ATIVAÇÃO DE KEY
+DJ-CS — FLUXO DE KEYS E BOTS PARTICULARES
 
-MODELO DESTA VERSÃO
-- Uma única aplicação Discord e um único DISCORD_TOKEN atendem os servidores licenciados.
-- Não é solicitado token de outro bot para cada servidor.
-- Cada KEY normal fica vinculada ao ID do servidor e ao ID do dono oficial.
+- O bot central usa DISCORD_TOKEN, CLIENT_ID, DONO_ID e GUILD_ID.
+- Cada cliente cadastra a própria aplicação no Discord Developer Portal, convida o próprio bot ao servidor e informa o token no fluxo de ativação.
+- O token é validado antes do consumo da KEY, cifrado com AES-256-GCM e nunca deve aparecer nos logs.
+- Cada bot particular roda em um processo filho independente e usa database/tenants/<GUILD_ID>.db.
+- O processo central restaura os bots ativos ao iniciar e monitora/reinicia instâncias encerradas inesperadamente.
+- A KEY Rick continua exclusiva ao DONO_ID no GUILD_ID configurado.
 
-VARIÁVEIS DA RAILWAY
-- DISCORD_TOKEN: token do bot DJ-CS que já está em uso.
-- CLIENT_ID: ID da aplicação correspondente ao DISCORD_TOKEN.
-- DONO_ID: seu ID de usuário Discord (dono global).
-- GUILD_ID: ID exato do seu servidor principal.
-- DJCS_CENTRAL_MODE=1
-- TOKEN_ENCRYPTION_KEY: mantenha o valor que já está configurado.
-- IA_ENCRYPTION_KEY: mantenha o valor que já está configurado, se usar as APIs de IA.
+SUPABASE
+- Clientes, hashes de Keys, bots, servidores e eventos são sincronizados para o projeto DJ-CS.
+- A chave service_role fica somente nas variáveis privadas da hospedagem.
+- O SQLite local permanece como armazenamento operacional dos recursos de cada servidor; configure volume persistente da Railway em /app/database.
 
-ATIVAÇÃO NO SERVIDOR PRINCIPAL
-1. Antes da licença, o bot publica somente /ativar_key.
-2. O dono oficial do servidor usa /ativar_key e informa Rick.
-3. Rick só é aceito se DJCS_CENTRAL_MODE=1, o servidor for exatamente GUILD_ID e a conta que executa o comando corresponder a DONO_ID. O dono global não precisa ser o ownerId formal retornado pelo Discord.
-4. Depois, o bot publica o catálogo completo e confere a resposta do Discord.
-5. O catálogo deste pacote contém 47 comandos de barra, sem nomes duplicados e abaixo do limite de 100.
-
-OUTROS SERVIDORES
-1. O dono global gera uma KEY em /key_gerar no servidor principal, informando o ID do servidor e o dono autorizado.
-2. O dono oficial do outro servidor usa /ativar_key com essa KEY.
-3. O bot publica os recursos normais. /key_gerar e /servidores permanecem exclusivos do dono global no servidor principal.
-4. /minha_key consulta a validade e /renovar_key renova usando outra KEY vinculada ao mesmo servidor e dono.
-
-VERIFICAÇÕES FEITAS NESTA PREPARAÇÃO
-- node --check index.js: aprovado.
-- node --check founder_features.js: aprovado.
-- Verificação estática do catálogo: 47 nomes únicos, abaixo do limite de 100.
-- Regras de bloqueio da KEY Rick e sincronização pós-licença: verificadas no código.
-- Integridade do ZIP: aprovada.
-
-LIMITAÇÃO
-A ativação real depende do DISCORD_TOKEN, CLIENT_ID, IDs e permissões da aplicação na Railway e no Discord. Não foi possível fazer login no Discord nem testar uma ativação real nesta preparação. Depois do deploy, confira o log "Sincronização confirmada: N/N comandos".
+Consulte docs/ARQUITETURA.md e README.md para implantação.

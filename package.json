@@ -1,12 +1,12 @@
 {
   "name": "joryel-bot",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "private": true,
-  "description": "DJ-CS single-instance multi-server Discord bot with per-server licensing",
+  "description": "DJ-CS multi-bot central com dados centrais sincronizados no Supabase e dados de cada cliente isolados",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check founder_features.js && node -e \"require('@discordjs/voice')\"",
+    "check": "node --check index.js && node --check founder_features.js && node --check src/infrastructure/supabase.js && node --check src/services/central-sync.js && node -e \"require('@discordjs/voice')\" && node -e \"require('@supabase/supabase-js')\"",
     "prestart": "node -e \"require('@discordjs/voice'); console.log('Dependência @discordjs/voice carregada')\""
   },
   "engines": {
@@ -15,6 +15,7 @@
   "dependencies": {
     "better-sqlite3": "^11.7.0",
     "discord.js": "^14.19.3",
-    "@discordjs/voice": "^0.18.0"
+    "@discordjs/voice": "^0.18.0",
+    "@supabase/supabase-js": "^2.49.1"
   }
 }
