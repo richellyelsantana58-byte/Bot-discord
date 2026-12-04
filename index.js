@@ -395,7 +395,12 @@ function debitar(id, valor) {
 }
 const creditar = (id, valor) => { usuario(id); db.prepare('UPDATE usuarios SET moedas = moedas + ? WHERE id = ?').run(valor, id); };
 
-const ehDono = i => i.user.id === ENV.donoId;
+const ehDono = i => !!ENV.donoId && i.user.id === ENV.donoId;
+// No modo central, ações de fundador só podem ser executadas pelo dono global
+// dentro do servidor principal explicitamente configurado na Railway.
+const ehDonoPrincipal = i => !ENV.centralMode
+    ? ehDono(i)
+    : !!(ENV.guildId && i.guild?.id === ENV.guildId && ehDono(i) && i.user.id === i.guild?.ownerId);
 const temCargo = (i, chave) => !!cfg(chave) && !!i.member?.roles?.cache?.has(cfg(chave));
 const ehAdmin = i => ehDono(i) || i.user.id === i.guild?.ownerId || !!i.memberPermissions?.has(PermissionFlagsBits.Administrator) || temCargo(i, 'cargo_admin_id');
 const ehMediador = i => ehAdmin(i) || pode(i, 'mediador') || !!db.prepare('SELECT 1 FROM mediadores WHERE id = ?').get(i.user.id) || !!db.prepare('SELECT 1 FROM f2_mediadores WHERE guild_id = ? AND user_id = ?').get(i.guild?.id, i.user.id);
@@ -467,18 +472,21 @@ const comandos = [
     cmd('ia_api_adicionar', '🔐 [ADM] Cadastrar uma API de IA neste servidor')
       .addStringOption(o => o.setName('provedor').setDescription('Provedor da IA').setRequired(true).addChoices(
         { name: 'Groq', value: 'groq' }, { name: 'OpenRouter', value: 'openrouter' },
-        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' }))
+        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' },
+        { name: 'Google Gemini', value: 'gemini' }, { name: 'Mistral AI', value: 'mistral' }))
       .addStringOption(o => o.setName('chave').setDescription('Chave privada da API (não será exibida)').setRequired(true).setMinLength(10).setMaxLength(300))
       .addStringOption(o => o.setName('modelo').setDescription('ID do modelo habilitado na sua conta').setRequired(true).setMaxLength(120)),
     cmd('ia_api_remover', '🗑️ [ADM] Remover uma API deste servidor')
       .addStringOption(o => o.setName('provedor').setDescription('Provedor a remover').setRequired(true).addChoices(
         { name: 'Groq', value: 'groq' }, { name: 'OpenRouter', value: 'openrouter' },
-        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' })),
+        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' },
+        { name: 'Google Gemini', value: 'gemini' }, { name: 'Mistral AI', value: 'mistral' })),
     cmd('ia_api_lista', '📋 [ADM] Listar as APIs configuradas neste servidor'),
     cmd('ia_api_padrao', '⭐ [ADM] Escolher a API principal deste servidor')
       .addStringOption(o => o.setName('provedor').setDescription('Provedor principal').setRequired(true).addChoices(
         { name: 'Groq', value: 'groq' }, { name: 'OpenRouter', value: 'openrouter' },
-        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' }))
+        { name: 'Together AI', value: 'together' }, { name: 'Cerebras', value: 'cerebras' },
+        { name: 'Google Gemini', value: 'gemini' }, { name: 'Mistral AI', value: 'mistral' }))
 ];
 
 // =====================================================================
@@ -2305,7 +2313,7 @@ function licencaValida(guildId, ownerId) {
     return !!(l && l.dono_id === ownerId && l.expira_em > Date.now());
 }
 async function gerarKey(i) {
-    if (!ehDono(i)) return privado(i, '🚫 Apenas o dono global pode gerar keys.');
+    if (!ehDonoPrincipal(i)) return privado(i, '🚫 A geração de Keys é exclusiva do dono global dentro do servidor principal configurado em GUILD_ID.');
     const dono = i.options.getUser('dono', true);
     const guildId = i.options.getString('servidor_id', true).trim();
     const dias = i.options.getInteger('dias', true);
@@ -2317,12 +2325,20 @@ async function gerarKey(i) {
     return privado(i, `🔑 **KEY GERADA**\n\n\`${key}\`\n\n**Dono autorizado:** <@${dono.id}> (\`${dono.id}\`)\n**Servidor autorizado:** \`${guildId}\`\n**Validade:** ${dias} dia(s)\n\nA chave só pode ser ativada pelo dono indicado, dentro do servidor indicado. Ela não pode ser transferida. Guarde-a: ela não será exibida novamente.`);
 }
 async function ativarKey(i) {
+    // Reconhece a interação imediatamente; a publicação de comandos pode demorar
+    // mais que os 3 segundos permitidos pelo Discord.
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const responder = content => i.editReply({ content });
     const key = i.options.getString('key', true).trim();
     const donoId = i.guild.ownerId;
-    if (i.user.id !== donoId) return privado(i, '🚫 Somente o dono oficial deste servidor pode ativar a licença.');
+    if (i.user.id !== donoId) return responder('🚫 Somente o dono oficial deste servidor pode ativar a licença.');
 
-    // KEY permanente especial: rick. Mantém a ativação permanente após atualizações.
+    // KEY especial do fundador: Rick só pode ser usada pelo dono global
+    // no servidor principal configurado em GUILD_ID. Nunca é uma KEY universal.
     if (key.toLowerCase() === 'rick') {
+      if (!ENV.centralMode || !ENV.guildId || i.guild.id !== ENV.guildId || i.user.id !== ENV.donoId || i.user.id !== i.guild.ownerId) {
+        return responder('🚫 A KEY Rick é exclusiva do dono global no servidor principal. Confira GUILD_ID e DONO_ID na Railway.');
+      }
       const agora = Date.now();
       db.prepare(`INSERT INTO licencas (guild_id,dono_id,chave_id,ativada_em,expira_em,ativa)
         VALUES (?,?,0,?,?,1)
@@ -2331,29 +2347,67 @@ async function ativarKey(i) {
         .run(i.guild.id, donoId, agora, 8640000000000000);
       db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
         .run(i.guild.id, 'LICENCA_PERMANENTE_ATIVADA', i.user.id, agora, 'Ativação pela KEY permanente');
-      await sincronizarComandosGuilda(i.guild.id).catch(e => console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e));
-      return privado(i, `✅ **DJ-CS ativado permanentemente!**\\n\\nServidor: **${i.guild.name}**\\nValidade: **Permanente**\\n\\nTodos os comandos foram liberados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
+      try {
+        await sincronizarComandosGuilda(i.guild.id);
+        return responder(`✅ **DJ-CS ativado permanentemente!**\n\nServidor: **${i.guild.name}**\nValidade: **Permanente**\n\nTodos os comandos foram liberados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
+      } catch (e) {
+        console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e);
+        return responder(`✅ A KEY Rick foi ativada permanentemente, mas não consegui publicar os comandos automaticamente.\n\nErro de sincronização: ${String(e.message).slice(0,250)}\n\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação no servidor.`);
+      }
     }
 
     const registro = db.prepare('SELECT * FROM chaves_licenca WHERE hash=? AND usada_em IS NULL AND revogada=0').get(hashKey(key));
-    if (!registro) return privado(i, '❌ KEY inválida, já utilizada ou revogada.');
-    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return privado(i, '⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
+    if (!registro) return responder('❌ KEY inválida, já utilizada ou revogada.');
+    if (registro.guild_id !== i.guild.id || registro.dono_id !== donoId) return responder('⛔ Esta KEY pertence a outro dono ou a outro servidor. Não é possível transferi-la.');
     const agora = Date.now();
     const expira = agora + registro.dias * 86400000;
     const tx = db.transaction(() => {
-      db.prepare('UPDATE chaves_licenca SET usada_em=? WHERE id=? AND usada_em IS NULL').run(agora, registro.id);
+      const consumo = db.prepare('UPDATE chaves_licenca SET usada_em=? WHERE id=? AND usada_em IS NULL AND revogada=0').run(agora, registro.id);
+      if (consumo.changes !== 1) throw new Error('A KEY já foi utilizada ou revogada por outra operação.');
       db.prepare('INSERT INTO licencas (guild_id,dono_id,chave_id,ativada_em,expira_em,ativa) VALUES (?,?,?,?,?,1) ON CONFLICT(guild_id) DO UPDATE SET dono_id=excluded.dono_id,chave_id=excluded.chave_id,ativada_em=excluded.ativada_em,expira_em=excluded.expira_em,ativa=1')
         .run(i.guild.id, donoId, registro.id, agora, expira);
       db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
         .run(i.guild.id, 'LICENCA_ATIVADA', i.user.id, agora, `Licença válida por ${registro.dias} dia(s)`);
     });
     tx();
-    // Publica os comandos completos imediatamente neste servidor após ativar a KEY.
-    await sincronizarComandosGuilda(i.guild.id).catch(e => {
+    try {
+      await sincronizarComandosGuilda(i.guild.id);
+      return responder(`✅ Licença ativada para **${i.guild.name}**.\nValidade até <t:${Math.floor(expira/1000)}:F>.\n\nOs comandos do DJ-CS foram liberados neste servidor. Se a lista não atualizar imediatamente, feche e abra novamente o menu de comandos /.`);
+    } catch (e) {
       console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e);
-    });
-    return privado(i, `✅ Licença ativada para **${i.guild.name}**.\nValidade até <t:${Math.floor(expira/1000)}:F>.\n\nOs comandos do DJ-CS foram liberados neste servidor. Se a lista não atualizar imediatamente, feche e abra novamente o menu de comandos /.`);
+      return responder(`✅ A licença foi ativada, mas a publicação dos comandos falhou.\n\nErro: ${String(e.message).slice(0,250)}\n\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação no servidor.`);
+    }
 }
+
+async function renovarKey(i) {
+    if (!i.guild || i.user.id !== i.guild.ownerId) return privado(i, '🚫 Somente o dono oficial deste servidor pode renovar a licença.');
+    const atual = db.prepare('SELECT * FROM licencas WHERE guild_id=?').get(i.guild.id);
+    if (!atual || atual.dono_id !== i.guild.ownerId) return privado(i, '🔒 Este servidor ainda não possui uma licença válida para renovar. Ative uma KEY primeiro.');
+    const key = i.options.getString('key', true).trim();
+    const registro = db.prepare('SELECT * FROM chaves_licenca WHERE hash=? AND usada_em IS NULL AND revogada=0').get(hashKey(key));
+    if (!registro) return privado(i, '❌ KEY de renovação inválida, já utilizada ou revogada.');
+    if (registro.guild_id !== i.guild.id || registro.dono_id !== i.guild.ownerId) return privado(i, '⛔ Esta KEY pertence a outro servidor ou dono.');
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const agora = Date.now();
+    const expira = Math.max(agora, atual.expira_em) + registro.dias * 86400000;
+    try {
+        const tx = db.transaction(() => {
+            const consumo = db.prepare('UPDATE chaves_licenca SET usada_em=? WHERE id=? AND usada_em IS NULL AND revogada=0').run(agora, registro.id);
+            if (consumo.changes !== 1) throw new Error('A KEY já foi utilizada por outra operação.');
+            db.prepare('UPDATE licencas SET chave_id=?,ativada_em=?,expira_em=?,ativa=1 WHERE guild_id=? AND dono_id=?')
+              .run(registro.id, agora, expira, i.guild.id, i.guild.ownerId);
+            db.prepare('INSERT INTO eventos_servidores (guild_id,evento,autor_id,data,detalhes) VALUES (?,?,?,?,?)')
+              .run(i.guild.id, 'LICENCA_RENOVADA', i.user.id, agora, `Renovada por mais ${registro.dias} dia(s)`);
+        });
+        tx();
+        const total = await sincronizarComandosGuilda(i.guild.id);
+        return i.editReply({ content: `✅ **Licença renovada!**\nServidor: **${i.guild.name}**\nNova validade: <t:${Math.floor(expira/1000)}:F>\nComandos sincronizados: **${total}**.` });
+    } catch (e) {
+        console.error(`Falha ao renovar licença em ${i.guild.id}:`, e);
+        return i.editReply({ content: `⚠️ A renovação foi registrada, mas a sincronização dos comandos falhou. O bot tentará sincronizar novamente no próximo início.\nErro: ${String(e.message).slice(0,220)}` });
+    }
+}
+
 async function consultarMinhaKey(i) {
     if (!i.guild) return privado(i, '❌ Use este comando dentro do servidor que possui a licença.');
     if (i.user.id !== i.guild.ownerId) return privado(i, '🚫 Somente o dono oficial do servidor pode consultar a licença.');
@@ -2615,10 +2669,12 @@ const historicoIA = new Map();
 const cooldownIA = new Map();
 const SISTEMA_IA = 'Você é a assistente virtual do DJ-CS. Responda em português do Brasil, com clareza, educação e objetividade. Ajude com dúvidas gerais e com o funcionamento de servidores Discord e do bot DJ-CS. Não afirme que executou ações no Discord; você apenas orienta. Se não souber, diga que não sabe. Não peça senhas, tokens, chaves de API ou dados pessoais.';
 const PROVEDORES_IA = {
-    groq: { nome: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions' },
-    openrouter: { nome: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions' },
-    together: { nome: 'Together AI', url: 'https://api.together.xyz/v1/chat/completions' },
-    cerebras: { nome: 'Cerebras', url: 'https://api.cerebras.ai/v1/chat/completions' }
+    groq: { nome: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', formato: 'openai' },
+    openrouter: { nome: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', formato: 'openai' },
+    together: { nome: 'Together AI', url: 'https://api.together.xyz/v1/chat/completions', formato: 'openai' },
+    cerebras: { nome: 'Cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', formato: 'openai' },
+    mistral: { nome: 'Mistral AI', url: 'https://api.mistral.ai/v1/chat/completions', formato: 'openai' },
+    gemini: { nome: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/', formato: 'gemini' }
 };
 function chaveMestraIA() {
     const segredo = process.env.IA_ENCRYPTION_KEY;
@@ -2684,29 +2740,41 @@ async function definirPadraoAPIIA(i) {
 }
 async function chamarProvedorIA(api, mensagens) {
     const chave = descriptografarChaveIA(api.chave);
-    const resposta = await fetch(PROVEDORES_IA[api.provedor].url, {
-        method: 'POST', headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: api.modelo, messages: mensagens, temperature: 0.6, max_tokens: 700 }),
-        signal: AbortSignal.timeout(30000)
+    let url, body, headers = { 'Content-Type': 'application/json' };
+    if (PROVEDORES_IA[api.provedor]?.formato === 'gemini') {
+        url = `${PROVEDORES_IA.gemini.url}${encodeURIComponent(api.modelo)}:generateContent?key=${encodeURIComponent(chave)}`;
+        const system = mensagens.find(x => x.role === 'system')?.content || SISTEMA_IA;
+        const contents = mensagens.filter(x => x.role !== 'system').map(x => ({
+            role: x.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: String(x.content || '') }]
+        }));
+        body = { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.6, maxOutputTokens: 700 } };
+    } else {
+        url = PROVEDORES_IA[api.provedor].url;
+        headers.Authorization = `Bearer ${chave}`;
+        body = { model: api.modelo, messages: mensagens, temperature: 0.6, max_tokens: 700 };
+    }
+    const resposta = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30000)
     });
     const dados = await resposta.json().catch(() => ({}));
-    if (!resposta.ok) { const erro = new Error(dados?.error?.message || `HTTP ${resposta.status}`); erro.status = resposta.status; throw erro; }
-    const texto = dados?.choices?.[0]?.message?.content?.trim();
+    if (!resposta.ok) {
+        const erro = new Error(dados?.error?.message || dados?.message || `HTTP ${resposta.status}`);
+        erro.status = resposta.status; throw erro;
+    }
+    const texto = PROVEDORES_IA[api.provedor]?.formato === 'gemini'
+        ? dados?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
+        : dados?.choices?.[0]?.message?.content?.trim();
     if (!texto) throw new Error('Resposta vazia do provedor.');
     return texto;
 }
-async function consultarIA(i) {
-    const agora = Date.now(), chaveHistorico = `${i.guild.id}:${i.user.id}`;
-    const ultima = cooldownIA.get(chaveHistorico) || 0;
-    if (agora - ultima < 7000) return privado(i, `⏳ Aguarde ${Math.ceil((7000 - (agora - ultima)) / 1000)} segundos antes de perguntar novamente.`);
-    const pergunta = i.options.getString('pergunta', true).trim();
-    if (!pergunta) return privado(i, 'Digite uma pergunta válida.');
-    const provedorPadrao = apiPadraoIA(i.guild.id);
-    const apis = listarAPIsIA(i.guild.id).filter(x => x.ativo);
-    if (!apis.length) return privado(i, '⚠️ Nenhuma API de IA foi configurada neste servidor. Um administrador pode usar `/ia_api_adicionar`.');
+async function gerarRespostaIA(guildId, userId, pergunta, contexto = 'privado') {
+    // Contextos público e privado são separados para não levar perguntas privadas ao chat geral.
+    const chaveHistorico = `${guildId}:${userId}:${contexto}`;
+    const provedorPadrao = apiPadraoIA(guildId);
+    const apis = listarAPIsIA(guildId).filter(x => x.ativo);
+    if (!apis.length) throw new Error('IA_NAO_CONFIGURADA');
     const ordenadas = [...apis].sort((a,b) => (a.provedor === provedorPadrao ? -1 : b.provedor === provedorPadrao ? 1 : 0));
-    cooldownIA.set(chaveHistorico, agora);
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
     const anteriores = historicoIA.get(chaveHistorico) || [];
     const mensagens = [{ role: 'system', content: SISTEMA_IA }, ...anteriores, { role: 'user', content: pergunta }];
     let ultimoErro;
@@ -2714,20 +2782,69 @@ async function consultarIA(i) {
         try {
             const texto = await chamarProvedorIA(api, mensagens);
             historicoIA.set(chaveHistorico, [...anteriores, { role: 'user', content: pergunta }, { role: 'assistant', content: texto }].slice(-8));
-            return i.editReply({ content: `🤖 **DJ-CS • Inteligência Artificial**\n\n${texto.slice(0, 1850)}\n\n-# Provedor: ${PROVEDORES_IA[api.provedor].nome} • Modelo: ${api.modelo} • Histórico privado` });
+            return { texto, provedor: api.provedor, modelo: api.modelo };
         } catch (e) {
             ultimoErro = e;
             console.error(`[IA ${api.provedor}]`, e.status || '', e.message);
-            // Tenta o próximo provedor se houver erro de limite, indisponibilidade ou conexão.
-            if (e.status && ![429, 500, 502, 503, 504].includes(e.status)) break;
+            if (e.status && ![408, 429, 500, 502, 503, 504].includes(e.status)) continue;
         }
     }
-    if (ultimoErro?.status === 401 || ultimoErro?.status === 403) return i.editReply('🔑 Uma das chaves foi recusada. Peça a um administrador para revisar o cadastro da API.');
-    if (ultimoErro?.status === 429) return i.editReply('⏳ Todas as APIs disponíveis atingiram seus limites. Tente novamente mais tarde.');
-    return i.editReply('❌ Não consegui obter resposta das APIs cadastradas. Confira as chaves, modelos e disponibilidade dos provedores.');
+    throw ultimoErro || new Error('Nenhum provedor respondeu.');
+}
+async function responderIAQuandoMencionada(m) {
+    if (!m.guild || !m.author || m.author.bot || !m.mentions.users.has(bot.user.id)) return false;
+    // Mantém o acesso da IA restrito aos servidores licenciados e ao servidor principal.
+    const principal = ENV.centralMode && ENV.guildId && m.guild.id === ENV.guildId;
+    if (!principal && !licencaValida(m.guild.id, m.guild.ownerId)) return false;
+    const pergunta = m.content.replace(new RegExp(`<@!?${bot.user.id}>`, 'g'), '').trim();
+    if (!pergunta) {
+        await m.reply({ content: 'Oi! 👋 Pode falar, estou ouvindo. O que você quer saber?', allowedMentions: { parse: [] } });
+        return true;
+    }
+    const chaveHistorico = `${m.guild.id}:${m.author.id}`;
+    const agora = Date.now(), ultima = cooldownIA.get(chaveHistorico) || 0;
+    if (agora - ultima < 7000) {
+        await m.reply({ content: `⏳ Me dá só ${Math.ceil((7000 - (agora - ultima)) / 1000)} segundos para responder novamente.`, allowedMentions: { parse: [] } });
+        return true;
+    }
+    cooldownIA.set(chaveHistorico, agora);
+    if (!listarAPIsIA(m.guild.id).some(x => x.ativo)) {
+        await m.reply({ content: '⚠️ Ainda não configurei uma API de IA neste servidor. Um administrador pode usar `/ia_api_adicionar`.', allowedMentions: { parse: [] } });
+        return true;
+    }
+    await m.channel.sendTyping().catch(() => {});
+    try {
+        const resultado = await gerarRespostaIA(m.guild.id, m.author.id, pergunta, 'publico');
+        await m.reply({ content: `🤖 **DJ-CS**\n${resultado.texto.slice(0, 1850)}`, allowedMentions: { parse: [], repliedUser: false } });
+    } catch (e) {
+        const mensagem = e.status === 401 || e.status === 403
+            ? '🔑 Uma API recusou a chave. Peça a um administrador para revisar o cadastro.'
+            : e.status === 429 ? '⏳ Os provedores de IA atingiram seus limites. Tente novamente mais tarde.'
+            : '❌ Não consegui obter uma resposta agora. Confira as APIs cadastradas e tente novamente.';
+        await m.reply({ content: mensagem, allowedMentions: { parse: [] } });
+    }
+    return true;
+}
+async function consultarIA(i) {
+    const agora = Date.now(), chaveHistorico = `${i.guild.id}:${i.user.id}`;
+    const ultima = cooldownIA.get(chaveHistorico) || 0;
+    if (agora - ultima < 7000) return privado(i, `⏳ Aguarde ${Math.ceil((7000 - (agora - ultima)) / 1000)} segundos antes de perguntar novamente.`);
+    const pergunta = i.options.getString('pergunta', true).trim();
+    if (!pergunta) return privado(i, 'Digite uma pergunta válida.');
+    if (!listarAPIsIA(i.guild.id).some(x => x.ativo)) return privado(i, '⚠️ Nenhuma API de IA foi configurada neste servidor. Um administrador pode usar `/ia_api_adicionar`.');
+    cooldownIA.set(chaveHistorico, agora);
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+        const resultado = await gerarRespostaIA(i.guild.id, i.user.id, pergunta);
+        return i.editReply({ content: `🤖 **DJ-CS • Inteligência Artificial**\n\n${resultado.texto.slice(0, 1850)}\n\n-# Provedor: ${PROVEDORES_IA[resultado.provedor].nome} • Modelo: ${resultado.modelo} • Histórico privado` });
+    } catch (e) {
+        if (e.status === 401 || e.status === 403) return i.editReply('🔑 Uma API recusou a chave. Peça a um administrador para revisar o cadastro.');
+        if (e.status === 429) return i.editReply('⏳ Todas as APIs disponíveis atingiram seus limites. Tente novamente mais tarde.');
+        return i.editReply('❌ Não consegui obter resposta das APIs cadastradas. Confira as chaves, modelos e disponibilidade dos provedores.');
+    }
 }
 function limparHistoricoIA(i) {
-    historicoIA.delete(`${i.guild.id}:${i.user.id}`);
+    historicoIA.delete(`${i.guild.id}:${i.user.id}:privado`);
     return privado(i, '🧹 Seu histórico privado com a IA foi limpo.');
 }
 async function statusIA(i) {
@@ -2740,13 +2857,16 @@ async function tratar(i, ignorarModoCentral = false) {
     if (ENV.centralMode && !ignorarModoCentral) return tratarCentral(i);
     if (ENV.tenantMode && i.isButton() && i.customId === 'tenant_renew_info') return privado(i, `Para renovar, abra os comandos do bot central <@${process.env.DJCS_CENTRAL_CLIENT_ID || 'BOT CENTRAL'}> neste servidor, use \/minha_key e clique em **Renovar licença**. Seus dados serão preservados.`);
     const statusServidor = db.prepare('SELECT ativo FROM historico_servidores WHERE guild_id=?').get(i.guild.id);
-    const comandoLivre = i.isChatInputCommand() && ['ativar_key','servidores','key_gerar','minha_key'].includes(i.commandName);
-    if (ENV.tenantMode && Date.now() >= ENV.tenantExpiresAt && !(i.isChatInputCommand() && i.commandName === 'minha_key'))
+    const nomeComando = i.isChatInputCommand() ? i.commandName : '';
+    if (ENV.tenantMode && Date.now() >= ENV.tenantExpiresAt && nomeComando !== 'minha_key')
       return privado(i, '🔒 A licença deste bot expirou. Consulte `/minha_key` e faça a renovação pelo bot central DJ-CS.');
-    const servidorPrincipal = ENV.centralMode && ENV.guildId && i.guild.id === ENV.guildId;
-    if (!ENV.tenantMode && !servidorPrincipal && i.user.id !== ENV.donoId && !comandoLivre && !licencaValida(i.guild.id, i.guild.ownerId))
-      return privado(i, '🔒 DJ-CS bloqueado: este servidor não possui uma licença válida. O dono do servidor deve usar `/ativar_key` com a KEY vinculada a este servidor.');
-    if (statusServidor && statusServidor.ativo === 0 && !(i.isChatInputCommand() && ['servidores','ativar_key','key_gerar','minha_key'].includes(i.commandName))) return privado(i,'⏸️ O bot está temporariamente desligado neste servidor.');
+    const licenciada = ENV.tenantMode || licencaValida(i.guild.id, i.guild.ownerId);
+    // Nenhum servidor, nem mesmo o principal, recebe os recursos antes da licença.
+    if (!ENV.tenantMode && !licenciada && nomeComando !== 'ativar_key')
+      return privado(i, '🔒 DJ-CS bloqueado: este servidor ainda não possui uma licença válida. O dono oficial deve usar `/ativar_key`.');
+    if (['servidores','key_gerar'].includes(nomeComando) && !ehDonoPrincipal(i))
+      return privado(i, '🚫 Esse comando é exclusivo do dono global no servidor principal.');
+    if (statusServidor && statusServidor.ativo === 0 && !['servidores','ativar_key','key_gerar','minha_key'].includes(nomeComando)) return privado(i,'⏸️ O bot está temporariamente desligado neste servidor.');
     if (await founderFeatures.handle(i)) return;
     if (i.isChatInputCommand()) {
         switch (i.commandName) {
@@ -2759,13 +2879,13 @@ async function tratar(i, ignorarModoCentral = false) {
             case 'pix': return comandoPix(i);
             case 'painel': return pode(i, 'painel') ? privado(i, undefined, telaInicio()) : privado(i, '❌ Seu cargo não tem acesso ao painel.');
             case 'servidores':
-                if (!ehDono(i)) return privado(i, '🚫 Comando exclusivo do dono global do bot.');
+                if (!ehDonoPrincipal(i)) return privado(i, '🚫 Comando exclusivo do dono global no servidor principal.');
                 return privado(i, undefined, telaServidores(0));
             case 'enviar': return enviarMensagem(i);
             case 'key_gerar': return gerarKey(i);
             case 'ativar_key': return ativarKey(i);
             case 'minha_key': return consultarMinhaKey(i);
-            case 'renovar_key': return privado(i, 'Para renovar, use o botão de renovação no bot central DJ-CS.');
+            case 'renovar_key': return renovarKey(i);
             case 'ia': return consultarIA(i);
             case 'ia_limpar': return limparHistoricoIA(i);
             case 'ia_status': return statusIA(i);
@@ -2836,7 +2956,7 @@ async function comandoPerfil(m) {
     return responder({ embeds: [embedPerfil(usuarioAlvo)] });
 }
 const seguro = (nome, fn) => async (...args) => { try { await fn(...args); } catch (e) { console.error(`Erro em ${nome}:`, e); } };
-bot.on(Events.MessageCreate, seguro('mensagem', async m => { if (!await filtrarMensagem(m)) await comandoPerfil(m); }));
+bot.on(Events.MessageCreate, seguro('mensagem', async m => { if (!await filtrarMensagem(m)) { await comandoPerfil(m); await responderIAQuandoMencionada(m); } }));
 bot.on(Events.MessageUpdate, seguro('edição', async (antiga, m) => { if (antiga.content !== m.content) await filtrarMensagem(m, false); }));
 bot.on(Events.GuildCreate, seguro('registro de servidor', async guild => {
     if (ENV.tenantMode && guild.id !== ENV.tenantGuildId) { await guild.leave().catch(() => {}); return; }
@@ -2857,31 +2977,53 @@ const TODOS_COMANDOS = [...comandos, ...COMANDOS_MOD, ...founderFeatures.command
 const COMANDOS_SEM_LICENCA = new Set(['ativar_key']);
 const COMANDOS_SO_DONO_GLOBAL = new Set(['servidores', 'key_gerar']);
 
+function validarCatalogoComandos() {
+    const nomes = TODOS_COMANDOS.map(c => c.name);
+    const duplicados = nomes.filter((nome, indice) => nomes.indexOf(nome) !== indice);
+    if (duplicados.length) throw new Error(`Há comandos duplicados no projeto: ${[...new Set(duplicados)].join(', ')}`);
+    if (TODOS_COMANDOS.length > 100) throw new Error(`O projeto possui ${TODOS_COMANDOS.length} comandos; o Discord permite no máximo 100 comandos de barra por aplicação.`);
+}
+
 async function sincronizarComandosGuilda(guildId) {
     const guild = bot.guilds.cache.get(guildId) || await bot.guilds.fetch(guildId).catch(() => null);
     if (!guild) throw new Error(`Servidor ${guildId} não está acessível pelo bot.`);
-    const licenciada = licencaValida(guild.id, guild.ownerId);
+    const licenciada = ENV.tenantMode || licencaValida(guild.id, guild.ownerId);
+    const servidorPrincipal = ENV.centralMode && !!ENV.guildId && guild.id === ENV.guildId;
     let lista;
-    if (ENV.centralMode && ENV.guildId && guild.id === ENV.guildId) {
-        lista = TODOS_COMANDOS;
-    } else if (ENV.tenantMode) {
+    if (ENV.tenantMode) {
         const bloqueados = new Set(['ativar_key','renovar_key','key_gerar','servidores']);
         lista = TODOS_COMANDOS.filter(c => !bloqueados.has(c.name));
     } else if (!licenciada) {
         lista = TODOS_COMANDOS.filter(c => COMANDOS_SEM_LICENCA.has(c.name));
+    } else if (servidorPrincipal) {
+        // Após a KEY Rick, o servidor principal recebe inclusive os comandos de fundador.
+        lista = TODOS_COMANDOS;
     } else {
+        // Servidores licenciados recebem os recursos do produto, nunca a gestão global.
         lista = TODOS_COMANDOS.filter(c => !COMANDOS_SO_DONO_GLOBAL.has(c.name));
     }
     const rest = new REST().setToken(ENV.token);
-    await rest.put(Routes.applicationGuildCommands(ENV.clientId, guild.id), {
+    const publicados = await rest.put(Routes.applicationGuildCommands(ENV.clientId, guild.id), {
         body: lista.map(c => c.toJSON())
     });
-    console.log(`✅ ${lista.length} comandos publicados em ${guild.name} (${guild.id}) — ${licenciada ? 'licenciado' : 'aguardando KEY'}.`);
-    return lista.length;
+    if (!Array.isArray(publicados) || publicados.length !== lista.length) {
+        throw new Error(`Sincronização incompleta em ${guild.name}: esperados ${lista.length}, Discord retornou ${Array.isArray(publicados) ? publicados.length : 'resposta inválida'} comandos.`);
+    }
+    const nomesPublicados = new Set(publicados.map(c => c.name));
+    const ausentes = lista.map(c => c.name).filter(nome => !nomesPublicados.has(nome));
+    if (ausentes.length) throw new Error(`O Discord não confirmou estes comandos: ${ausentes.join(', ')}`);
+    console.log(`✅ Sincronização confirmada: ${publicados.length}/${lista.length} comandos em ${guild.name} (${guild.id}) — ${licenciada ? (servidorPrincipal ? 'servidor principal/fundador' : 'licenciado') : 'aguardando KEY'}.`);
+    return publicados.length;
 }
 
 bot.once(Events.ClientReady, async () => {
     console.log(`🚀 ONLINE: ${bot.user.tag}`);
+    try { validarCatalogoComandos(); }
+    catch (e) { console.error('❌ Catálogo de comandos inválido:', e.message); process.exit(1); return; }
+    if (ENV.centralMode && (!/^\d{17,20}$/.test(String(ENV.guildId || '')) || !/^\d{17,20}$/.test(String(ENV.donoId || '')))) {
+        console.error('❌ No modo central, GUILD_ID e DONO_ID devem ser IDs Discord válidos de 17 a 20 dígitos.');
+        process.exit(1); return;
+    }
     atualizarStatus();
     if (ENV.tenantMode) {
         const guild = bot.guilds.cache.get(ENV.tenantGuildId);
