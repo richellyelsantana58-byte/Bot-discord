@@ -1,0 +1,11 @@
+CORREÇÃO DOS MINIJOGOS DJ-CS
+
+- Campo Minado e Adivinhe o Número agora dividem os botões em linhas com no máximo 5 componentes.
+- Campo Minado e Adivinhe o Número podem ser iniciados em modo solo ou como desafio público para um amigo entrar.
+- Nas partidas de dois jogadores, as jogadas alternam entre os participantes.
+- Ao terminar, há botão para jogar novamente.
+- Pedra, Papel e Tesoura e Quiz também receberam botão de jogar novamente.
+- Foi adicionada migração automática da coluna player2_id na tabela f2_jogos; o banco existente é preservado.
+
+Validação realizada: node --check em index.js e founder_features.js.
+Não foi possível executar teste integrado com Discord.js nesta sessão porque as dependências npm não estão instaladas no ambiente de validação.
