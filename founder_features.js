@@ -456,9 +456,8 @@ const comandos = [
       .addUserOption(o => o.setName('dono').setDescription('Dono do servidor autorizado').setRequired(true))
       .addStringOption(o => o.setName('servidor_id').setDescription('ID exato do servidor autorizado').setRequired(true).setMinLength(17).setMaxLength(20))
       .addIntegerOption(o => o.setName('dias').setDescription('Validade da licença em dias').setRequired(true).setMinValue(1).setMaxValue(3650)),
-    ENV.centralMode
-      ? cmd('ativar_key', '🔐 Conectar seu bot particular e ativar a licença')
-      : cmd('ativar_key', '🔐 Ativar a licença deste servidor').addStringOption(o => o.setName('key').setDescription('Informe sua KEY de ativação').setRequired(true).setMinLength(1).setMaxLength(100)),
+    cmd('ativar_key', '🔐 Ativar a licença deste servidor')
+      .addStringOption(o => o.setName('key').setDescription('Informe sua KEY de ativação').setRequired(true).setMinLength(1).setMaxLength(100)),
     cmd('minha_key', '⏳ Consultar a validade da licença deste servidor'),
     cmd('renovar_key', '♻️ [CENTRAL] Renovar a licença do seu bot').addStringOption(o => o.setName('key').setDescription('KEY de renovação').setRequired(true).setMinLength(1).setMaxLength(100)),
     cmd('ia', '🤖 Conversar com a inteligência artificial do DJ-CS')
@@ -2581,18 +2580,17 @@ async function renovarBotCliente(i, key) {
     }
 }
 async function tratarCentral(i) {
-    if (i.isChatInputCommand()) {
-        if (i.commandName === 'ativar_key') return abrirModalAtivacao(i);
-        if (i.commandName === 'minha_key') return consultarLicencaCentral(i);
-        if (i.commandName === 'renovar_key') return renovarBotCliente(i, i.options.getString('key', true));
-        if (i.commandName === 'key_gerar') return gerarKey(i);
-        if (i.commandName === 'servidores') return ehDono(i) ? privado(i, undefined, telaServidores(0)) : privado(i, 'Acesso exclusivo do proprietário do DJ-CS.');
-        return privado(i, 'Este bot central é exclusivo para ativação, validade e renovação de licenças.');
-    }
-    if (i.isModalSubmit() && i.customId === 'tenant_activate_modal') return ativarBotClientePorModal(i);
-    if (i.isModalSubmit() && i.customId === 'tenant_renew_modal') return renovarBotCliente(i, i.fields.getTextInputValue('key').trim());
-    if (i.isButton() && i.customId === 'tenant_renew_button') return abrirModalRenovacao(i);
-    return privado(i, 'Ação não disponível no bot central.');
+    // Compatibilidade com telas antigas de renovação; o fluxo principal agora usa
+    // a mesma instância do DJ-CS em cada servidor, sem exigir outro bot particular.
+    if (i.isModalSubmit() && i.customId === 'tenant_renew_modal')
+        return renovarBotCliente(i, i.fields.getTextInputValue('key').trim());
+    if (i.isButton() && i.customId === 'tenant_renew_button')
+        return abrirModalRenovacao(i);
+
+    // O servidor definido em GUILD_ID é o servidor principal do proprietário.
+    // Nos demais servidores, a validação de licença e as permissões existentes
+    // continuam sendo aplicadas pelo roteador normal.
+    return tratar(i, true);
 }
 
 async function enviarMensagem(i) {
@@ -2737,15 +2735,16 @@ async function statusIA(i) {
     return privado(i, `🤖 **DJ-CS • Status da IA**\nAPIs cadastradas neste servidor: **${apis.length}**\nPrincipal: **${PROVEDORES_IA[padrao]?.nome || 'Não definida'}**\nProvedores: ${apis.map(x => PROVEDORES_IA[x.provedor]?.nome || x.provedor).join(', ') || 'Nenhum'}\nHistórico: privado por usuário e servidor\nAlternância: tenta outro provedor em caso de limite ou indisponibilidade.`);
 }
 
-async function tratar(i) {
+async function tratar(i, ignorarModoCentral = false) {
     if (!i.guild) return;
-    if (ENV.centralMode) return tratarCentral(i);
+    if (ENV.centralMode && !ignorarModoCentral) return tratarCentral(i);
     if (ENV.tenantMode && i.isButton() && i.customId === 'tenant_renew_info') return privado(i, `Para renovar, abra os comandos do bot central <@${process.env.DJCS_CENTRAL_CLIENT_ID || 'BOT CENTRAL'}> neste servidor, use \/minha_key e clique em **Renovar licença**. Seus dados serão preservados.`);
     const statusServidor = db.prepare('SELECT ativo FROM historico_servidores WHERE guild_id=?').get(i.guild.id);
     const comandoLivre = i.isChatInputCommand() && ['ativar_key','servidores','key_gerar','minha_key'].includes(i.commandName);
     if (ENV.tenantMode && Date.now() >= ENV.tenantExpiresAt && !(i.isChatInputCommand() && i.commandName === 'minha_key'))
       return privado(i, '🔒 A licença deste bot expirou. Consulte `/minha_key` e faça a renovação pelo bot central DJ-CS.');
-    if (!ENV.tenantMode && i.user.id !== ENV.donoId && !comandoLivre && !licencaValida(i.guild.id, i.guild.ownerId))
+    const servidorPrincipal = ENV.centralMode && ENV.guildId && i.guild.id === ENV.guildId;
+    if (!ENV.tenantMode && !servidorPrincipal && i.user.id !== ENV.donoId && !comandoLivre && !licencaValida(i.guild.id, i.guild.ownerId))
       return privado(i, '🔒 DJ-CS bloqueado: este servidor não possui uma licença válida. O dono do servidor deve usar `/ativar_key` com a KEY vinculada a este servidor.');
     if (statusServidor && statusServidor.ativo === 0 && !(i.isChatInputCommand() && ['servidores','ativar_key','key_gerar','minha_key'].includes(i.commandName))) return privado(i,'⏸️ O bot está temporariamente desligado neste servidor.');
     if (await founderFeatures.handle(i)) return;
@@ -2863,11 +2862,8 @@ async function sincronizarComandosGuilda(guildId) {
     if (!guild) throw new Error(`Servidor ${guildId} não está acessível pelo bot.`);
     const licenciada = licencaValida(guild.id, guild.ownerId);
     let lista;
-    if (ENV.centralMode && !licenciada) {
-        // No modo central, servidores sem licença recebem apenas comandos de licença.
-        const permitidos = new Set(['ativar_key','minha_key','renovar_key']);
-        if (ENV.guildId && guild.id === ENV.guildId) permitidos.add('key_gerar');
-        lista = TODOS_COMANDOS.filter(c => permitidos.has(c.name));
+    if (ENV.centralMode && ENV.guildId && guild.id === ENV.guildId) {
+        lista = TODOS_COMANDOS;
     } else if (ENV.tenantMode) {
         const bloqueados = new Set(['ativar_key','renovar_key','key_gerar','servidores']);
         lista = TODOS_COMANDOS.filter(c => !bloqueados.has(c.name));
@@ -2875,7 +2871,6 @@ async function sincronizarComandosGuilda(guildId) {
         lista = TODOS_COMANDOS.filter(c => COMANDOS_SEM_LICENCA.has(c.name));
     } else {
         lista = TODOS_COMANDOS.filter(c => !COMANDOS_SO_DONO_GLOBAL.has(c.name));
-        if (ENV.guildId && guild.id === ENV.guildId) lista = TODOS_COMANDOS;
     }
     const rest = new REST().setToken(ENV.token);
     await rest.put(Routes.applicationGuildCommands(ENV.clientId, guild.id), {
@@ -2911,7 +2906,7 @@ bot.once(Events.ClientReady, async () => {
             await sincronizarComandosGuilda(guild.id);
         }
         console.log('✅ Comandos sincronizados individualmente por servidor/licença!');
-        if (ENV.centralMode) await carregarBotsClientes();
+        // O DJ-CS central atende os servidores com a mesma instância; não inicia bots particulares.
     } catch (e) { console.error('❌ Erro ao registrar comandos:', e); }
 });
 
