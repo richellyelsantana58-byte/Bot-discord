@@ -2338,7 +2338,9 @@ async function ativarKey(i) {
 
     // KEY especial do fundador: valida exclusivamente DONO_ID + GUILD_ID.
     // Não exige que DONO_ID também seja o ownerId formal retornado pelo Discord.
-    if (key.toLowerCase() === 'rick') {
+    // A senha do fundador vem SOMENTE da variável FOUNDER_ACTIVATION_KEY (Railway). Nunca fica no código/GitHub.
+    const senhaFundador = String(process.env.FOUNDER_ACTIVATION_KEY || '').trim();
+    if (senhaFundador && key.trim() === senhaFundador) {
       const centralAtivo = ENV.centralMode === true;
       const servidorConfere = !!ENV.guildId && i.guild.id === ENV.guildId;
       const usuarioConfere = !!ENV.donoId && i.user.id === ENV.donoId;
@@ -2347,7 +2349,7 @@ async function ativarKey(i) {
         if (!centralAtivo) motivos.push('DJCS_CENTRAL_MODE precisa ser 1');
         if (!servidorConfere) motivos.push('GUILD_ID não corresponde ao ID deste servidor');
         if (!usuarioConfere) motivos.push('DONO_ID não corresponde ao ID da sua conta');
-        return responder(`🚫 A KEY Rick não foi autorizada.
+        return responder(`🚫 A KEY do fundador não foi autorizada.
 
 Verificação: ${motivos.join('; ')}.
 
@@ -2366,7 +2368,7 @@ Confira os valores na Railway (sem espaços extras) e reinicie o serviço.`);
         return responder(`✅ **DJ-CS ativado permanentemente!**\n\nServidor: **${i.guild.name}**\nValidade: **Permanente**\n\nTodos os comandos permitidos ao dono global foram publicados. Se não aparecerem imediatamente, feche e abra novamente o menu de comandos /.`);
       } catch (e) {
         console.error(`Falha ao publicar comandos em ${i.guild.id}:`, e);
-        return responder(`⚠️ A KEY Rick foi validada e a licença permanente foi gravada, mas a publicação dos comandos falhou.\n\nErro: ${String(e.message).slice(0,250)}\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação.`);
+        return responder(`⚠️ A KEY do fundador foi validada e a licença permanente foi gravada, mas a publicação dos comandos falhou.\n\nErro: ${String(e.message).slice(0,250)}\nConfira CLIENT_ID, DISCORD_TOKEN e as permissões da aplicação.`);
       }
     }
 
@@ -2462,9 +2464,16 @@ function descriptografarToken(payload) {
     return Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]).toString('utf8');
 }
 function montarEnvTenant(registro, token) {
+    // LISTA FECHADA: o processo do cliente NUNCA herda process.env do bot central.
+    // Isso impede vazar SUPABASE_SERVICE_ROLE_KEY, TOKEN_ENCRYPTION_KEY, IA_ENCRYPTION_KEY
+    // e as variáveis do dono (DISCORD_TOKEN, DONO_ID, GUILD_ID) para a instância do cliente.
     const dbTenant = path.resolve('./database/tenants', `${registro.guild_id}.db`);
+    const base = {};
+    for (const nome of ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'NODE_ENV', 'TZ', 'LANG', 'SystemRoot']) {
+        if (process.env[nome] !== undefined) base[nome] = process.env[nome];
+    }
     return {
-        ...process.env,
+        ...base,
         DISCORD_TOKEN: token,
         CLIENT_ID: registro.app_id,
         DONO_ID: registro.owner_id,
@@ -2474,8 +2483,15 @@ function montarEnvTenant(registro, token) {
         DJCS_TENANT_GUILD_ID: registro.guild_id,
         DJCS_LICENSE_EXPIRES_AT: String(registro.expires_at),
         DJCS_CENTRAL_CLIENT_ID: ENV.clientId,
-        DJCS_DB_PATH: dbTenant
+        DJCS_DB_PATH: dbTenant,
+        // Chave de IA derivada exclusivamente para este servidor; a mestra do dono não é repassada.
+        IA_ENCRYPTION_KEY: derivarChaveIATenant(registro.guild_id)
     };
+}
+function derivarChaveIATenant(guildId) {
+    const mestra = process.env.IA_ENCRYPTION_KEY;
+    if (!mestra || mestra.length < 20) return '';
+    return require('crypto').createHmac('sha256', mestra).update(`DJ-CS-IA-TENANT:${guildId}`).digest('hex');
 }
 function iniciarBotCliente(registro, token) {
     return new Promise((resolve, reject) => {
